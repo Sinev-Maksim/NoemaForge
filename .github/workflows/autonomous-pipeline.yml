@@ -5,6 +5,9 @@ on:
     branches:
       - 'claude/**'
       - 'codex/**'
+    # Pure NW context-only updates should not start a model review.
+    paths-ignore:
+      - 'NW_CONTEXT.md'
 
 permissions:
   contents: read
@@ -337,13 +340,40 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-Location -LiteralPath $env:CODEX_WORKTREE
-          python -c "import pytest" 2>$null
+          # Use the runner's available Python without installing software or
+          # silently skipping the import guard. A py.exe launcher is supported.
+          $pythonExe = $null
+          foreach ($name in @('python', 'python3')) {
+            $cmd = Get-Command $name -ErrorAction SilentlyContinue
+            if (-not $cmd -or -not $cmd.Source) { continue }
+            try {
+              $resolved = (& $cmd.Source -c 'import sys; print(sys.executable)' 2>$null | Select-Object -Last 1)
+              if ($LASTEXITCODE -eq 0 -and $resolved -and (Test-Path -LiteralPath ([string]$resolved).Trim())) {
+                $pythonExe = ([string]$resolved).Trim()
+                break
+              }
+            } catch {}
+          }
+          if (-not $pythonExe) {
+            $launcher = Get-Command py -ErrorAction SilentlyContinue
+            if ($launcher) {
+              try {
+                $resolved = (& $launcher.Source -3 -c 'import sys; print(sys.executable)' 2>$null | Select-Object -Last 1)
+                if ($LASTEXITCODE -eq 0 -and $resolved -and (Test-Path -LiteralPath ([string]$resolved).Trim())) {
+                  $pythonExe = ([string]$resolved).Trim()
+                }
+              } catch {}
+            }
+          }
+          if (-not $pythonExe) { throw 'PYTHON3_NOT_AVAILABLE_ON_WINDOWS_RUNNER' }
+          $env:CI_PYTHON = $pythonExe
+          "CI_PYTHON=$pythonExe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $pythonExe -c "import pytest"
           if ($LASTEXITCODE -ne 0) {
-            Write-Error "pytest is not available in the Codex runner Python environment; install project test dependencies before running autonomous-pipeline.yml."
-            exit 1
+            throw "PYTEST_NOT_AVAILABLE_IN_RUNNER_PYTHON: $pythonExe"
           }
           $env:PYTHONPATH = "$env:CODEX_WORKTREE\noemaforge\src;$env:CODEX_WORKTREE\noemaforge\tests"
-          python -m pytest --collect-only -q `
+          & $pythonExe -m pytest --collect-only -q `
             noemaforge/tests/test_toolproxy_voice_chat.py `
             noemaforge/tests/test_toolproxy_roundtrip_and_local_workflows.py `
             noemaforge/tests/test_discord_bridge.py
@@ -401,7 +431,7 @@ jobs:
           # cap it. Logic lives in ci/filter_review_diff.py (regression-locked by
           # noemaforge/tests/test_review_diff_filter.py) so future evidence path
           # variants never silently enter the model prompt.
-          $summary = & python (Join-Path $env:CODEX_WORKTREE 'ci/filter_review_diff.py') $diffPath
+          $summary = & $env:CI_PYTHON (Join-Path $env:CODEX_WORKTREE 'ci/filter_review_diff.py') $diffPath
           Write-Host $summary
           if ("$summary" -match 'evidence_only=1') {
             "CODEX_DIFF_EMPTY=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
@@ -413,7 +443,7 @@ jobs:
           # read-only validations run here (non-model step) and the results are
           # embedded into the review prompt as trusted CI output.
           $digestPath = Join-Path $env:CODEX_WORKTREE 'preflight_digest.txt'
-          & python (Join-Path $env:CODEX_WORKTREE 'ci/review_preflight.py') $diffPath $env:CODEX_WORKTREE $digestPath
+          & $env:CI_PYTHON (Join-Path $env:CODEX_WORKTREE 'ci/review_preflight.py') $diffPath $env:CODEX_WORKTREE $digestPath
           "CODEX_DIGEST_PATH=$digestPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Run Codex CLI review
@@ -730,6 +760,7 @@ jobs:
 
           $reviewPath = Join-Path $env:GITHUB_WORKSPACE 'codex_review.md'
           $logPath = Join-Path $env:RUNNER_TEMP 'codex_run.log'
+          $helpPath = Join-Path $env:RUNNER_TEMP 'codex_exec_help.txt'
           $runUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
 
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "## Codex CLI review"

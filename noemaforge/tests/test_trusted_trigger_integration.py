@@ -376,6 +376,19 @@ class AdminGuiOwnerSessionGuardTests(unittest.TestCase):
             set(policy.owner_required_prefix),
         )
 
+    def test_aat_run_all_pipelines_requires_owner_session(self) -> None:
+        unauthenticated = self.make_handler("/api/aat/run-all-pipelines")
+        decision = owner_guard_runtime._guard_for_handler(unauthenticated).evaluate(
+            unauthenticated, unauthenticated.path
+        )
+        self.assertFalse(decision["allowed"])
+        self.assertIn("owner_session_capability_invalid", decision["reason_codes"])
+        authenticated = self.make_handler("/api/aat/run-all-pipelines", issue_cookie=True)
+        decision = owner_guard_runtime._guard_for_handler(authenticated).evaluate(
+            authenticated, authenticated.path
+        )
+        self.assertTrue(decision["allowed"], decision)
+
     def test_guard_allows_only_bootstrap_without_owner_session(self) -> None:
         bootstrap = self.make_handler("/api/session/owner-bootstrap")
         decision = owner_guard_runtime._guard_for_handler(bootstrap).evaluate(bootstrap, bootstrap.path)
