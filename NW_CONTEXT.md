@@ -1,7 +1,7 @@
 # NW_CONTEXT — Night Watch × NoemaForge
 
 > **Назначение:** накопительный, проверяемый контекст части NoemaForge, связанной с Night Watch (NW), его автономным циклом разработки (NWEV), интеграцией с NF и текущими ограничениями. Читать перед продолжением работ по NW.  
-> **Последняя содержательная сверка:** 2026-11-23. **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
+> **Последняя содержательная сверка:** 2026-11-30. **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
 > **Область:** NoemaForge / Night Watch. **Видимость:** репозиторий GitHub публичный; не помещать в этот документ приватные логи, секреты, персональные данные, содержимое локальных закрытых каталогов и непроверенные утверждения.
 >
 > Этот файл создан по прямому требованию владельца проекта: **после обработки каждого пользовательского запроса проверять, требуется ли обновить контекст Night Watch**. Если есть значимое изменение, обновлять файл с датой, основанием и оценкой достоверности. Если изменений нет — не делать пустой commit. В отсутствие доступа к GitHub подготовить patch/полный текст и явно обозначить, что репозиторий ещё не обновлён. Новые утверждения не должны превращать PENDING/BLOCKED в PASS без новых evidence.
@@ -38,7 +38,7 @@
 
 > Для всех чатов проекта «ОС_ИИ»: `NW_CONTEXT.md` — межчатовый хранитель контекста Night Watch/NWEV. Перед работой по Night Watch сначала найди и прочитай актуальную GitHub-версию `Sinev-Maksim/NoemaForge` → `NW_CONTEXT.md` (до merge PR #355: ветка `codex/task-nw-context-20261123`); при недоступности используй прикреплённую к Project копию, отмечая её дату и возможную устарелость. После каждого запроса проверяй, изменился ли NW-контекст. Если изменился, обновляй тот же файл с точными SHA/run/evidence на отдельной ветке/PR; после записи проверяй read-back. Если доступ к записи отсутствует, выдавай patch и честно отмечай `NOT_PERSISTED`. Не повторяй завершённые циклы, не обходи review, ToolProxy, epoch, sandbox и release gates; `BLOCKED` не превращай в PASS без доказательств. Для нерелевантных запросов не делай пустых commits.
 
-## 1. Краткий текущий статус (2026-11-23)
+## 1. Краткий текущий статус (2026-11-30)
 
 | Слой | Состояние и evidence |
 |---|---|
@@ -50,7 +50,8 @@
 | Разрешение модельных вызовов в NWEV21 | `model_calls_authorized=0`. Новые Claude/Codex-вызовы не разрешены этим preflight. |
 | Реальный NF-native runtime | `native_runtime_connected=false`. Нет подтверждённых ToolProxy/epoch/lease, независимого review, CodeRabbit и sandbox. |
 | Release и публикация | `release=BLOCKED`, `publication=false`. Debian target acceptance = `BLOCKED_TARGET_UNAVAILABLE`. |
-| Текущая ближайшая задача | `NWEV-INFRA-01`: read-only native contract/review probe на подготовленном run; после него — настоящая интеграция, а не повторный `prepare`. |
+| INFRA-01 offline contract probe (operator output 2026-11-30) | `ok=true`, `no_writes=true`, parent pin verified; 574 frozen test **files** verified. Router sealed reference returned `LOCAL_REVIEW_CODE_BLOCK` with `review_gate_pass=false`, CodeRabbit required, missing providers. Preview schema subset only; no native events emitted. |
+| Текущая ближайшая задача | `NWEV-INFRA-01_NATIVE_ADAPTER_IMPLEMENTATION`: минимальные read-only adapters и native gate integration; **не** повторять probe/`prepare`, не разрешать model calls автоматически. |
 
 **Не путать три типа успеха:** (1) пакет прошёл offline self-test; (2) лабораторная итерация получила advisory review; (3) код прошёл NF-native gates и target acceptance. Ни (1), ни (2) не означают (3).
 
@@ -169,13 +170,17 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 ## 7. Текущие задачи, блокеры и следующий безопасный шаг
 
-### NWEV-INFRA-01 (идёт)
+### NWEV-INFRA-01 — offline contract probe выполнен, native integration BLOCKED
 
-Read-only contract/review probe `NWEV21_INFRA01_Probe.py` (v0.1) подготовлен, в отдельной среде **9/9 offline-тестов PASS**, но **Windows-выполнение пользователем ещё не подтверждено**. Probe читает existing run, сверяет manifest/parent/frozen tests, вызывает sealed Night Watch router с **ненаблюдаемым набором провайдеров** и строит два preview-документа (`EvolutionWorkItem`, `EvolutionReleaseGateResult`) по схемам из выбранного NF SHA. Preview не сохраняются как фактический runtime event и не являются полным NF-native acceptance.
+**VERIFIED_OPERATOR_OUTPUT (получен 2026-11-30):** Windows PowerShell вывод JSON для `action=infra01-offline-contract-probe`, run `NWEV21-20261123T130839Z-2100f6c96`, approved external-lab SHA `ab12cb61959066fe3f5b7ad12360e497441fabd1`. Результат: `ok=true`, `parent_pin_verified=true`, `frozen_tests_verified=574` (**файлов по SHA, не исполненных тестов**), `external_lab=true`, `no_writes=true`, `native_night_watch_routing_sealed_reference=true`.
 
-Ожидаемо: `ok=true` и **`review_gate_pass=false`**, `coderabbit_required=true`, `native_runtime_connected=false`, `release=BLOCKED`. Положительный статус этого probe не открывает модельные вызовы.
+**Review simulation без live-provider evidence:** `coderabbit_required=true`, `review_gate_pass=false`, `route=LOCAL_REVIEW_CODE_BLOCK`; причины: `CODERABBIT_REQUIRED_UNAVAILABLE`, `GIT_HELPER_UNAVAILABLE`, `IMPLEMENTER_UNAVAILABLE`, `PERSONA_NOT_CONFIGURED`. Результат sealed router — корректный fail-closed, не native independent review.
 
-Для завершения INFRA-01 потребуются: настоящий ToolProxy/epoch-bound capability, общий exclusive resource lease, production-relevant reviewer/CodeRabbit evidence, полноценная схема Evolution events с trust provenance, изоляция тестового runner, crash/reboot recovery и отдельный independent architecture review.
+**Evolution preview:** `EvolutionWorkItem`, `EvolutionReleaseGateResult` прошли только `conservative_schema_subset_stdlib`; `status=PREVIEW_ONLY_NOT_PERSISTED_NATIVE_EVENTS`. Не созданы `EvolutionRun`, `EvolutionEvent`, `EvolutionAgentRequest`, `EvolutionAgentResult`, `EvolutionResourceLease`, `EvolutionMutationEvidence`, `EvolutionIndependentReviewEvidence` ввиду отсутствия доверенных доказательств.
+
+**Оставшиеся блокеры:** `NATIVE_ROUTER_AND_OBSERVER_ABSENT_AT_PINNED_NF_BASE`, `INDEPENDENT_REVIEW_AND_CODERABBIT_LIVE_EVIDENCE_ABSENT`, `TOOLPROXY_EPOCH_CAPABILITY_AND_EXCLUSIVE_LEASE_UNVERIFIED`, `GENERATED_TEST_SANDBOX_UNVERIFIED`, `NATIVE_E2E_AND_ARCHITECTURE_APPROVAL_PENDING`, `DEBIAN_TARGET_ACCEPTANCE_UNAVAILABLE`. `dev_iterations_accepted=0`, `model_calls_authorized=0`, `native_runtime_connected=false`, `release=BLOCKED`, `publication=false`.
+
+**Следующее действие:** `NWEV-INFRA-01_NATIVE_ADAPTER_IMPLEMENTATION`. По восстановленной истории прежнего чата был предложен read-only adapter `evolution_adapters/night_watch_readonly.py` с 15 тестами, но **нет полученного operator test output, сохранённого SHA или доказательства установки**; считать это лишь `PROPOSED / UNVERIFIED_ARTIFACT`, без PASS. Нужны минимальные NF-native adapters с явным сохранением review/ToolProxy/epoch/lease/sandbox BLOCKED, затем тесты/проверяемое evidence, до любых новых model calls.
 
 ### DEV-012–DEV-020 — пересмотренный **план**, не выполненные задачи
 
@@ -211,7 +216,7 @@ Read-only contract/review probe `NWEV21_INFRA01_Probe.py` (v0.1) подгото�
 1. Читать `NW_CONTEXT.md`, затем актуальные `AGENTS.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, policy и run state. **Этот файл — handoff, не substitute для исходных доказательств**.
 2. Уточнять, на какой поверхности находится изменение: архив `current/`, исправленный candidate, `night-watch` branch, `release/0.33.0-dev`, внешний лабораторный NWEVX/NWEV21 или установленный Debian runtime. Не смешивать их.
 3. Проверять актуальный SHA/состояние через read-only команды; не предполагать, что GitHub ref всё ещё соответствует записанному SHA. Принимаемый commit pin неизменен, имя ветки может сдвигаться.
-4. Для следующего шага запросить/проанализировать результат запуска `NWEV21_INFRA01_Probe.py` **в существующем NWEV21**, не повторяя prepare.
+4. INFRA-01 offline probe уже выполнен по operator output 2026-11-30; **не повторять его без причины**. Продолжить `NWEV-INFRA-01_NATIVE_ADAPTER_IMPLEMENTATION` в отдельной лабораторной поверхности, начиная с проверки наличия/тестирования adapter и exact SHA, без изменений dirty checkout.
 5. После этого проектировать **минимальные NF-native adapters**, переиспользуя существующие механизмы и записывая FAIL/BLOCKED честно; не запускать модельный цикл без отдельного разрешения.
 6. На каждом следующем цикле проверять freeze/architecture/review/trust boundary, точную Git ancestry и global worker ограничение.
 
@@ -251,6 +256,7 @@ Read-only contract/review probe `NWEV21_INFRA01_Probe.py` (v0.1) подгото�
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-11-30 | Принят operator-output offline probe INFRA-01: pin/freeze verified, read-only, simulated NW routing fail-closed, два schema preview без native event emission; следующий шаг native adapter implementation. | `NWEV21-20261123T130839Z-2100f6c96`, lab base `ab12cb61959066fe3f5b7ad12360e497441fabd1`; 0 accepted iterations/0 calls, native runtime false, release BLOCKED. Adapter/15 tests из истории — только UNVERIFIED/PROPOSED. |
 | 2026-11-23 | NWCTX-SMOKE-20261123-01: WRITE/UPDATE persistence smoke test; защита от устаревшей версии PASS. | Первый write commit `81c0bb255bf7a6459a312ff668e3bcb08fb81217` подтверждён read-back (blob `30394c09a73cb831d0c70a181c4c82d5d7b4c678`). Повторная запись с устаревшим blob `9cd962a6a18109769d88fb68ad81a1140785784e` отклонена GitHub HTTP 409, состояние осталось неизменным. Второе обновление — этот commit; резервный Project-снимок требует обновления отдельно. |
 | 2026-11-23 | Уточнено назначение: межчатовый хранитель контекста ChatGPT Project «ОС_ИИ», а не только GitHub-файл. Добавлен протокол start-of-chat/end-of-turn, Source of Truth, Project Instructions и контроль drift снимков. | Прямое решение пользователя; на момент первоначальной проверки Project-файл не был обнаружен; позднее подтверждена его доступность. |
 | 2026-11-23 | Инициализирован единый `NW_CONTEXT.md`. Сведены Native NW, NF contracts, DEV-001..011, v2 NO-GO, NWEV21 run и INFRA-01. | Пользователь явно потребовал вести файл; исходники и выводы перечислены выше. |
