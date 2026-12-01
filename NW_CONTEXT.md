@@ -51,7 +51,7 @@
 | Реальный NF-native runtime | `native_runtime_connected=false`. Нет подтверждённых ToolProxy/epoch/lease, независимого review, CodeRabbit и sandbox. |
 | Release и публикация | `release=BLOCKED`, `publication=false`. Debian target acceptance = `BLOCKED_TARGET_UNAVAILABLE`. |
 | INFRA-01 offline contract probe (operator output 2026-11-30) | `ok=true`, `no_writes=true`, parent pin verified; 574 frozen test **files** verified. Router sealed reference returned `LOCAL_REVIEW_CODE_BLOCK` with `review_gate_pass=false`, CodeRabbit required, missing providers. Preview schema subset only; no native events emitted. |
-| Текущая ближайшая задача | `NWEV-INFRA-01_NATIVE_ADAPTER_IMPLEMENTATION`: минимальные read-only adapters и native gate integration; **не** повторять probe/`prepare`, не разрешать model calls автоматически. |
+| Текущая ближайшая задача | `NWEV-INFRA-01_NATIVE_ADAPTER_IMPLEMENTATION`: кандидат опубликован только как draft PR #357; review CI/CodeRabbit + base drift и дальнейшее real native adapter integration **PENDING**. **Не** повторять probe/`prepare`, не разрешать model calls автоматически. |
 
 **Не путать три типа успеха:** (1) пакет прошёл offline self-test; (2) лабораторная итерация получила advisory review; (3) код прошёл NF-native gates и target acceptance. Ни (1), ни (2) не означают (3).
 
@@ -188,7 +188,7 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 **VERIFIED_LOCAL_OFFLINE_ARTIFACT:** создан кандидат `NWEV21_INFRA01_readonly_adapter_candidate.zip` (SHA256 `16085ae7f931035e895ebc301f4bb2444367105508b95cc7b833e9792bb36319`) с `noemaforge/src/evolution_adapters/nwev21_readonly.py` и `noemaforge/tests/test_nwev21_readonly.py`. Стандартный `py_compile` PASS; `unittest` 5/5 PASS на изолированном локальном кандидате. Это read-only projection из операторского probe в **blocked** `EvolutionWorkItem` и `EvolutionReleaseGateResult`, без emission и model calls. Кандидат **НЕ ЗАПИСАН в GitHub, НЕ установлен и НЕ NF-native E2E validated**. Не считать DEV-012 completed или самостоятельным runtime.
 
-**Next:** подключить кандидат в точный approved lab SHA как отдельный reviewable change, проверить против канонических схем и full native safety boundaries, получить separate model-call authorization, ToolProxy/epoch/lease/sandbox/independent reviewer evidence до автономного запуска. `release=BLOCKED`.
+**Next (обновлено 2026-12-01):** код кандидата записан в отдельную ветку `codex/task-nwev21-infra01-readonly-20261201` от approved lab pin, commit `f22a4a19e782062f7bf3d1d8ba4f97c04f200a51`; создан **draft PR #357** в `release/0.33.0-dev`, без merge. Локально `py_compile` PASS и 6/6 offline unittest PASS; GitHub read-back обеих файлов PASS; CI (Premerge quality gate, P0 status ledger, Semgrep CE, acceptance) при проверке **in_progress**, независимый CodeRabbit/архитектурный review и native E2E НЕ подтверждены. Проверить current base drift: PR base `bf5053a0a93894e305097a510797a3252a51c9c0` отличается от approved lab SHA; нельзя трактовать это как одобрение изменения NF integration target. `model_calls_authorized=0`, `native_runtime_connected=false`, `release=BLOCKED`, `publication=false`.
 
 ### DEV-012–DEV-020 — пересмотренный **план**, не выполненные задачи
 
@@ -264,6 +264,7 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-12-01 | NWEV21 INFRA-01 read-only projection candidate записан в кодовую ветку и открыт draft PR #357, без интеграции и без модельных вызовов. | Branch `codex/task-nwev21-infra01-readonly-20261201`, exact ancestor `ab12cb61959066fe3f5b7ad12360e497441fabd1`, head `f22a4a19e782062f7bf3d1d8ba4f97c04f200a51`; GitHub file read-back PASS, offline 6/6 PASS, CI pending, target branch SHA drift, all native gates BLOCKED. |
 | 2026-12-01 | Пользователь приоритизировал ASAP автоматическую разработку; создан локальный offline read-only adapter candidate (5/5 тестов + py_compile PASS), без GitHub code persistence и без запуска автономной модели. | ZIP SHA256 `16085ae7f931035e895ebc301f4bb2444367105508b95cc7b833e9792bb36319`; native/toolproxy/review gates BLOCKED, model_calls_authorized=0. |
 | 2026-11-30 | Принят operator-output offline probe INFRA-01: pin/freeze verified, read-only, simulated NW routing fail-closed, два schema preview без native event emission; следующий шаг native adapter implementation. | `NWEV21-20261123T130839Z-2100f6c96`, lab base `ab12cb61959066fe3f5b7ad12360e497441fabd1`; 0 accepted iterations/0 calls, native runtime false, release BLOCKED. Adapter/15 tests из истории — только UNVERIFIED/PROPOSED. |
 | 2026-11-23 | NWCTX-SMOKE-20261123-01: WRITE/UPDATE persistence smoke test; защита от устаревшей версии PASS. | Первый write commit `81c0bb255bf7a6459a312ff668e3bcb08fb81217` подтверждён read-back (blob `30394c09a73cb831d0c70a181c4c82d5d7b4c678`). Повторная запись с устаревшим blob `9cd962a6a18109769d88fb68ad81a1140785784e` отклонена GitHub HTTP 409, состояние осталось неизменным. Второе обновление — этот commit; резервный Project-снимок требует обновления отдельно. |
