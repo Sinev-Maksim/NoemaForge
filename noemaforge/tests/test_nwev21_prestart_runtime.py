@@ -59,6 +59,20 @@ class NWEV21PrestartTests(unittest.TestCase):
             self.assertFalse(report["gates"]["A2_native_preview_contract_validation"])
             self.assertIn("offline_probe_invalid:ValueError", report["failures"])
 
+    def test_native_routing_rejects_extra_unobserved_blocker(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            payload = fixture()
+            payload["routing_simulation_no_provider_evidence"]["blockers"].append("UNVERIFIED_EXTRA")
+            probe = root / "probe.json"
+            probe.write_text(json.dumps(payload), encoding="utf-8")
+            with mock.patch.object(prestart, "inspect_source", return_value={"ok": True, "failures": [], "repo": str(root)}):
+                report = prestart.assess(repo=root, run_dir=root, probe_path=probe,
+                                         expected_run_id=RUN, approved_sha=SHA)
+            self.assertEqual(report["status"], "BLOCKED")
+            self.assertFalse(report["gates"]["A2_native_preview_contract_validation"])
+            self.assertIn("native_routing_simulation_mismatch", report["failures"])
+
     def test_missing_run_remains_blocked(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
