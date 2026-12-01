@@ -1,0 +1,34 @@
+name: NWEV21 offline native adapter tests
+on:
+  pull_request:
+    paths:
+      - "noemaforge/src/night_watch_routing_runtime.py"
+      - "noemaforge/src/evolution_adapters/night_watch_readonly.py"
+      - "noemaforge/src/evolution_adapters/nwev21_readonly.py"
+      - "noemaforge/src/nwev21_prestart_runtime.py"
+      - "noemaforge/contracts/night_watch_routing.schema.json"
+      - "noemaforge/tests/test_night_watch_*.py"
+      - "noemaforge/tests/test_nwev21_*.py"
+      - ".github/workflows/nwev21-offline-adapter-tests.yml"
+permissions:
+  contents: read
+jobs:
+  offline-native-adapters:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Python syntax
+        run: |
+          python -B -m py_compile noemaforge/src/night_watch_routing_runtime.py noemaforge/src/evolution_adapters/night_watch_readonly.py noemaforge/src/evolution_adapters/nwev21_readonly.py noemaforge/src/nwev21_prestart_runtime.py
+      - name: Native Night Watch offline regression
+        env:
+          PYTHONPATH: noemaforge/src
+        run: python -B -m unittest discover -s noemaforge/tests -p "test_night_watch_*.py" -v
+      - name: NWEV21 read-only and fail-closed regression
+        env:
+          PYTHONPATH: noemaforge/src
+        run: python -B -m unittest discover -s noemaforge/tests -p "test_nwev21_*.py" -v
