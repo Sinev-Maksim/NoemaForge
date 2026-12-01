@@ -1,5 +1,8 @@
 name: NWEV21 offline native adapter tests
 on:
+  push:
+    branches:
+      - codex/task-nwev21-infra01-readonly-20261201
   pull_request:
     paths:
       - "noemaforge/src/night_watch_routing_runtime.py"
