@@ -126,12 +126,23 @@ def assess(
             capabilities=["independent_review"],
             provider_candidates=[],
         )
+        # The canonical route requires a named implementer observation even
+        # when unavailable. Never supply an eligible or synthetic review vote.
+        unavailable_implementer = native_routing.make_provider_state(
+            provider_id="claude",
+            provider_availability="unavailable",
+            surface_readiness="unavailable",
+            quality_calibration="unproven",
+            metadata_side_effects="unknown",
+            independence_key="unobserved-implementer",
+            capabilities=[],
+        )
         native_route = native_routing.evaluate_review_gate(
             candidate_sha=approved_sha,
             change_scope="code",
             persona=persona,
             implementer_provider="claude",
-            providers={},
+            providers={"claude": unavailable_implementer},
             optional_copilot=False,
         )
         observed_route = raw["routing_simulation_no_provider_evidence"]
