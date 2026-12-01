@@ -51,7 +51,7 @@
 | Реальный NF-native runtime | `native_runtime_connected=false`. Нет подтверждённых ToolProxy/epoch/lease, независимого review, CodeRabbit и sandbox. |
 | Release и публикация | `release=BLOCKED`, `publication=false`. Debian target acceptance = `BLOCKED_TARGET_UNAVAILABLE`. |
 | INFRA-01 offline contract probe (operator output 2026-11-30) | `ok=true`, `no_writes=true`, parent pin verified; 574 frozen test **files** verified. Router sealed reference returned `LOCAL_REVIEW_CODE_BLOCK` with `review_gate_pass=false`, CodeRabbit required, missing providers. Preview schema subset only; no native events emitted. |
-| Текущая ближайшая задача | `NWEV-INFRA-01_NATIVE_ADAPTER_IMPLEMENTATION`: кандидат опубликован только как draft PR #357; review CI/CodeRabbit + base drift и дальнейшее real native adapter integration **PENDING**. **Не** повторять probe/`prepare`, не разрешать model calls автоматически. |
+| Текущая ближайшая задача | `NWEV-INFRA-01_NATIVE_ADAPTER_IMPLEMENTATION`: native adapter/router port **SOURCE_PRESENT only in draft PR #357**; targeted tests/live reviewer/ToolProxy-epoch-lease/sandbox/E2E **PENDING/BLOCKED**. **Не** повторять probe/`prepare`, не разрешать model calls автоматически. |
 
 **Не путать три типа успеха:** (1) пакет прошёл offline self-test; (2) лабораторная итерация получила advisory review; (3) код прошёл NF-native gates и target acceptance. Ни (1), ни (2) не означают (3).
 
@@ -190,6 +190,20 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 **Next (обновлено 2026-12-01):** код кандидата записан в отдельную ветку `codex/task-nwev21-infra01-readonly-20261201` от approved lab pin, commit `f22a4a19e782062f7bf3d1d8ba4f97c04f200a51`; создан **draft PR #357** в `release/0.33.0-dev`, без merge. Локально `py_compile` PASS и 6/6 offline unittest PASS; GitHub read-back обеих файлов PASS; CI (latest read: P0 status ledger SUCCESS, acceptance SUCCESS; Premerge quality gate QUEUED, Semgrep CE IN_PROGRESS — **не полный CI PASS**), независимый CodeRabbit/архитектурный review и native E2E НЕ подтверждены. Проверить current base drift: PR base `bf5053a0a93894e305097a510797a3252a51c9c0` отличается от approved lab SHA; compare: ahead=2, behind=1, merge-base=`ab12cb61959066fe3f5b7ad12360e497441fabd1` и изменения только двух добавленных файлов. Нельзя трактовать это как одобрение изменения NF integration target. `model_calls_authorized=0`, `native_runtime_connected=false`, `release=BLOCKED`, `publication=false`.
 
+### 2026-12-01 — native source port + launch-preflight candidate (NOT STARTED)
+
+**USER DIRECTIVE:** довести к запуску автоматической разработки; это разрешает безопасные изменения в отдельной review-ветке, но не отменяет отдельное разрешение на cloud/model calls, production integration, merge, release. `model_calls_authorized=0`; autonomous model execution **NOT_STARTED**.
+
+**SOURCE_PRESENT / GitHub read-back verified:** feature branch `codex/task-nwev21-infra01-readonly-20261201` создана от exact lab pin `ab12cb61959066fe3f5b7ad12360e497441fabd1`; draft PR [#357](https://github.com/Sinev-Maksim/NoemaForge/pull/357), HEAD после снятия неработающего CI-workflow `19aa05d7c1e33ff592196d4a8d427dea0b68c6f4`. Перенесены без изменения байтов с `night-watch` @ `02d601419340e2bc681725324f57c38d3de07573`: `night_watch_routing_runtime.py`, `evolution_adapters/night_watch_readonly.py`, routing JSON schema и два regression test files; проверены Git blob SHA каждого. Это закрывает **source gap только в PR-кандидате**, но не доказывает native runtime deployment, live provider routing или независимый review.
+
+**НОВЫЙ КОД:** `evolution_adapters/nwev21_readonly.py` (offline preview of 2 NF contracts, always blocked); `nwev21_prestart_runtime.py` (read-only repo ancestry, run/probe, native-contract and no-provider-routing checks; жёсткий `BLOCKED`, нет start command, `exit=2`); тесты отрицательных сценариев `test_nwev21_readonly.py`, `test_nwev21_prestart_runtime.py`. Исходный кандидат NWEV21 offline tests 6/6 PASS; **новый prestart и перенесённые исторические наборы targeted unit tests НЕ ПОДТВЕРЖДЕНЫ выполнением**. CI ранее (HEAD `88fced46a1281144230412138101e8e54417c4a2`) 4/4 existing workflows SUCCESS, но это не тот же exact candidate SHA. Экспериментальный отдельный workflow дал `startup_failure` без jobs (две конфигурации) и удалён из feature branch; не объявлять целевые тесты PASS. Current-head CI требует повторного подтверждения.
+
+**Внешние границы:** ToolProxy из pinned NF использует Unix AF_UNIX; `exec.run` у исходной registry выключен, поэтому Windows-лаборатория не доказывает возможность исполнения native pipeline. A3 live independent reviewer + CodeRabbit, A4 ToolProxy/immutable epoch/capability/exclusive lease, A5 sandbox, A6 native E2E/architecture approval, Debian target acceptance остаются BLOCKED/UNKNOWN. `release=BLOCKED`, `publication=false`, `dev_iterations_accepted=0`.
+
+**LOCAL OPERATOR TOOLING:** offline ZIP `NWEV21_Operator_ReadOnly_Preflight_20261201.zip`, SHA256 `bdb483c634956fa61d5d63ff474e2aaa944506d1fac81f8745bea51ee1179fff` содержит исторический user probe, Windows PowerShell read-only invocation и README; ZIP проверен на целостность. Не является разрешением на запуск модели.
+
+**NEXT:** полный targeted offline unit run на clean lab checkout, живые native gate и reviewer evidence на exact candidate SHA, отдельные операторские разрешения на model calls + epoch/capability/lease после проверки. Не повторять prepare, не делать merge/release.
+
 ### DEV-012–DEV-020 — пересмотренный **план**, не выполненные задачи
 
 | DEV | Предлагаемая цель | Минимальный gate |
@@ -264,6 +278,7 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-12-01 | Native router/observer (5 pinned source/tests/schema files) портированы в draft PR #357; создан prestart diagnostic без model launch. | Branch HEAD `19aa05d7c1e33ff592196d4a8d427dea0b68c6f4`, source blobs matching historical `02d601...`; локальный preflight ZIP SHA256 `bdb483...`; targeted new tests и native gates PENDING/BLOCKED, model_calls=0. |
 | 2026-12-01 | NWEV21 INFRA-01 read-only projection candidate записан в кодовую ветку и открыт draft PR #357, без интеграции и без модельных вызовов. | Branch `codex/task-nwev21-infra01-readonly-20261201`, exact ancestor `ab12cb61959066fe3f5b7ad12360e497441fabd1`, head `f22a4a19e782062f7bf3d1d8ba4f97c04f200a51`; GitHub file read-back PASS, offline 6/6 PASS, CI pending, target branch SHA drift, all native gates BLOCKED. |
 | 2026-12-01 | Пользователь приоритизировал ASAP автоматическую разработку; создан локальный offline read-only adapter candidate (5/5 тестов + py_compile PASS), без GitHub code persistence и без запуска автономной модели. | ZIP SHA256 `16085ae7f931035e895ebc301f4bb2444367105508b95cc7b833e9792bb36319`; native/toolproxy/review gates BLOCKED, model_calls_authorized=0. |
 | 2026-11-30 | Принят operator-output offline probe INFRA-01: pin/freeze verified, read-only, simulated NW routing fail-closed, два schema preview без native event emission; следующий шаг native adapter implementation. | `NWEV21-20261123T130839Z-2100f6c96`, lab base `ab12cb61959066fe3f5b7ad12360e497441fabd1`; 0 accepted iterations/0 calls, native runtime false, release BLOCKED. Adapter/15 tests из истории — только UNVERIFIED/PROPOSED. |
