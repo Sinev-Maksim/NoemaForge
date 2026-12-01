@@ -228,5 +228,14 @@ jobs:
       - name: Docs hygiene gate
         run: python noemaforge/src/docs_hygiene_runtime.py --project-root .
 
+      # NWEV21 offline validation only: no models, provider auth or runtime execution.
+      - name: Night Watch and NWEV21 offline regression tests
+        env:
+          PYTHONPATH: noemaforge/src
+        run: |
+          set -euo pipefail
+          python -B -m unittest discover -s noemaforge/tests -p 'test_night_watch_*.py' -v
+          python -B -m unittest discover -s noemaforge/tests -p 'test_nwev21_*.py' -v
+
       - name: Summary
         run: echo "All premerge quality gates passed."
