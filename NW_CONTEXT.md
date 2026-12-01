@@ -51,7 +51,7 @@
 | Реальный NF-native runtime | `native_runtime_connected=false`. Нет подтверждённых ToolProxy/epoch/lease, независимого review, CodeRabbit и sandbox. |
 | Release и публикация | `release=BLOCKED`, `publication=false`. Debian target acceptance = `BLOCKED_TARGET_UNAVAILABLE`. |
 | INFRA-01 offline contract probe (operator output 2026-11-30) | `ok=true`, `no_writes=true`, parent pin verified; 574 frozen test **files** verified. Router sealed reference returned `LOCAL_REVIEW_CODE_BLOCK` with `review_gate_pass=false`, CodeRabbit required, missing providers. Preview schema subset only; no native events emitted. |
-| Текущая ближайшая задача | `NWEV-INFRA-01_NATIVE_ADAPTER_IMPLEMENTATION`: native adapter/router port **SOURCE_PRESENT only in draft PR #357**; targeted tests/live reviewer/ToolProxy-epoch-lease/sandbox/E2E **PENDING/BLOCKED**. **Не** повторять probe/`prepare`, не разрешать model calls автоматически. |
+| Текущая ближайшая задача | Draft PR #357 exact head `56c0dc592c4f98338c713272ec711315750e9bb6`: **4/4 GitHub CI PASS, 57/57 targeted offline tests PASS**; next operator exact-SHA Windows/target read-only diagnostics and live independent reviewer/ToolProxy-epoch-lease/sandbox/E2E evidence. **Model calls=0, release BLOCKED**. |
 
 **Не путать три типа успеха:** (1) пакет прошёл offline self-test; (2) лабораторная итерация получила advisory review; (3) код прошёл NF-native gates и target acceptance. Ни (1), ни (2) не означают (3).
 
@@ -204,6 +204,16 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 **NEXT:** полный targeted offline unit run на clean lab checkout, живые native gate и reviewer evidence на exact candidate SHA, отдельные операторские разрешения на model calls + epoch/capability/lease после проверки. Не повторять prepare, не делать merge/release.
 
+### 2026-12-01 — scoped native/offline CI and exact-SHA operator evidence package
+
+**VERIFIED_GITHUB_CI, PR #357 exact head `56c0dc592c4f98338c713272ec711315750e9bb6`:** all four standard checks completed SUCCESS: Premerge quality gate run `46683349241`, acceptance `46683349294`, P0 status ledger `46683349630`, Semgrep CE `46683349482`. Additional targeted step in existing `.github/workflows/premerge-quality.yml` ran **44/44 native Night Watch tests** and **13/13 NWEV21 tests**, total **57/57 PASS**; supporting quality-gate job log `142770934908`. Initial targeted run on preceding SHA failed 2 NWEV21 cases because a missing/unavailable implementer provider was serialized as no provider observation; fixed by creating an explicit **unavailable, ineligible** implementer via `make_provider_state`, without promoting review status. Commit `56c0dc592c4f98338c713272ec711315750e9bb6` now passes; history of failure preserved.
+
+**REVIEW STATUS:** GitHub reports zero independent PR reviews and zero review threads on PR #357 at last check. `CodeRabbit` and independent architecture review remain **BLOCKED/PENDING** despite 4/4 CI success.
+
+**OPERATOR HANDOFF ARTIFACT:** `NWEV21_ExactSHA_Operator_Readiness_20261201.zip`, local SHA256 `4316602268bc043ecb66f54a67045bc7f7cb63c02d1c868c47160efb991a658b`; ZIP manifest/read-back and `sh -n` validation of Debian read-only script passed. Includes (a) Windows PowerShell exact Git HEAD/approved ancestor + legacy/NWEV unittest + fail-closed preflight; (b) Debian socket/service/sandbox binary observational script (no token access or runtime calls); (c) historical operator probe JSON and README. **Windows PowerShell execution and Debian target observations NOT YET RECEIVED**, and scripts do not themselves certify capability, epoch, exclusive lease, sandbox isolation or target acceptance.
+
+**Gates unchanged:** `model_calls_authorized=0`, `dev_iterations_accepted=0`, `native_runtime_connected=false`, `release=BLOCKED`, `publication=false`. Exact next action: operator executes isolated read-only check on existing lab checkout at SHA `56c0dc...` and Debian observation if available; independently verify NF-native reviewer, ToolProxy/Contract Epoch/capability/lease, generated-test sandbox and E2E; request separate explicit authorization before any model calls. No merge, production deployment or release.
+
 ### DEV-012–DEV-020 — пересмотренный **план**, не выполненные задачи
 
 | DEV | Предлагаемая цель | Минимальный gate |
@@ -278,6 +288,7 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-12-01 | NWEV21 target CI исправлен, exact head `56c0dc...` получил 4/4 штатных workflow SUCCESS и 57/57 целевых тестов (44 native NW + 13 NWEV21). Подготовлен exact-SHA operator ZIP. | Premerge run `46683349241` / job `142770934908`; PR #357 reviews=0; operator ZIP SHA256 `4316602268bc043ecb66f54a67045bc7f7cb63c02d1c868c47160efb991a658b`; A3-A6 BLOCKED, model_calls=0. |
 | 2026-12-01 | Native router/observer (5 pinned source/tests/schema files) портированы в draft PR #357; создан prestart diagnostic без model launch. | Branch HEAD `19aa05d7c1e33ff592196d4a8d427dea0b68c6f4`, source blobs matching historical `02d601...`; локальный preflight ZIP SHA256 `bdb483...`; targeted new tests и native gates PENDING/BLOCKED, model_calls=0. |
 | 2026-12-01 | NWEV21 INFRA-01 read-only projection candidate записан в кодовую ветку и открыт draft PR #357, без интеграции и без модельных вызовов. | Branch `codex/task-nwev21-infra01-readonly-20261201`, exact ancestor `ab12cb61959066fe3f5b7ad12360e497441fabd1`, head `f22a4a19e782062f7bf3d1d8ba4f97c04f200a51`; GitHub file read-back PASS, offline 6/6 PASS, CI pending, target branch SHA drift, all native gates BLOCKED. |
 | 2026-12-01 | Пользователь приоритизировал ASAP автоматическую разработку; создан локальный offline read-only adapter candidate (5/5 тестов + py_compile PASS), без GitHub code persistence и без запуска автономной модели. | ZIP SHA256 `16085ae7f931035e895ebc301f4bb2444367105508b95cc7b833e9792bb36319`; native/toolproxy/review gates BLOCKED, model_calls_authorized=0. |
