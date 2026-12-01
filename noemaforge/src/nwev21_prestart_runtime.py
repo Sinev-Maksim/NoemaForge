@@ -20,6 +20,7 @@ from typing import Any
 
 from evolution_adapters.nwev21_readonly import project_probe
 import evolution_execution_contracts_runtime as native_contracts
+import night_watch_routing_runtime as native_routing
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 REQUIRED_MODULES = (
@@ -117,9 +118,30 @@ def assess(
         preview = project_probe(raw, expected_run_id=expected_run_id, expected_sha=approved_sha)
         docs = preview["documents"]
         doc_failures = [failure for doc in docs for failure in native_contracts.validate_contract_doc(doc)]
+        # Re-evaluate the blocked no-provider route with the pinned NF-native router.
+        # This is deliberately not live reviewer evidence.
+        persona = native_routing.make_persona_state(
+            persona_id="nwev21-unconfigured",
+            configured=False,
+            capabilities=["independent_review"],
+            provider_candidates=[],
+        )
+        native_route = native_routing.evaluate_review_gate(
+            candidate_sha=approved_sha,
+            change_scope="code",
+            persona=persona,
+            implementer_provider="claude",
+            providers={},
+            optional_copilot=False,
+        )
+        observed_route = raw["routing_simulation_no_provider_evidence"]
+        if (native_route["route"] != observed_route["route"]
+                or native_route["review_gate_pass"] is not False
+                or set(native_route["blockers"]) != set(observed_route["blockers"])):
+            failures.append("native_routing_simulation_mismatch")
         if doc_failures:
             failures.extend("native_contract:" + x for x in doc_failures)
-        else:
+        elif "native_routing_simulation_mismatch" not in failures:
             documents_valid = True
     except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError) as exc:
         # Keep errors bounded. Do not copy untrusted JSON or local paths to public logs.
