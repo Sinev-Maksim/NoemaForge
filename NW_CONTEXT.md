@@ -1,7 +1,7 @@
 # NW_CONTEXT — Night Watch × NoemaForge
 
 > **Назначение:** накопительный, проверяемый контекст части NoemaForge, связанной с Night Watch (NW), его автономным циклом разработки (NWEV), интеграцией с NF и текущими ограничениями. Читать перед продолжением работ по NW.  
-> **Последняя содержательная сверка:** 2026-11-30. **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
+> **Последняя содержательная сверка:** 2026-12-01. **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
 > **Область:** NoemaForge / Night Watch. **Видимость:** репозиторий GitHub публичный; не помещать в этот документ приватные логи, секреты, персональные данные, содержимое локальных закрытых каталогов и непроверенные утверждения.
 >
 > Этот файл создан по прямому требованию владельца проекта: **после обработки каждого пользовательского запроса проверять, требуется ли обновить контекст Night Watch**. Если есть значимое изменение, обновлять файл с датой, основанием и оценкой достоверности. Если изменений нет — не делать пустой commit. В отсутствие доступа к GitHub подготовить patch/полный текст и явно обозначить, что репозиторий ещё не обновлён. Новые утверждения не должны превращать PENDING/BLOCKED в PASS без новых evidence.
@@ -38,7 +38,7 @@
 
 > Для всех чатов проекта «ОС_ИИ»: `NW_CONTEXT.md` — межчатовый хранитель контекста Night Watch/NWEV. Перед работой по Night Watch сначала найди и прочитай актуальную GitHub-версию `Sinev-Maksim/NoemaForge` → `NW_CONTEXT.md` (до merge PR #355: ветка `codex/task-nw-context-20261123`); при недоступности используй прикреплённую к Project копию, отмечая её дату и возможную устарелость. После каждого запроса проверяй, изменился ли NW-контекст. Если изменился, обновляй тот же файл с точными SHA/run/evidence на отдельной ветке/PR; после записи проверяй read-back. Если доступ к записи отсутствует, выдавай patch и честно отмечай `NOT_PERSISTED`. Не повторяй завершённые циклы, не обходи review, ToolProxy, epoch, sandbox и release gates; `BLOCKED` не превращай в PASS без доказательств. Для нерелевантных запросов не делай пустых commits.
 
-## 1. Краткий текущий статус (2026-11-30)
+## 1. Краткий текущий статус (2026-12-01)
 
 | Слой | Состояние и evidence |
 |---|---|
@@ -182,6 +182,14 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 **Следующее действие:** `NWEV-INFRA-01_NATIVE_ADAPTER_IMPLEMENTATION`. По восстановленной истории прежнего чата был предложен read-only adapter `evolution_adapters/night_watch_readonly.py` с 15 тестами, но **нет полученного operator test output, сохранённого SHA или доказательства установки**; считать это лишь `PROPOSED / UNVERIFIED_ARTIFACT`, без PASS. Нужны минимальные NF-native adapters с явным сохранением review/ToolProxy/epoch/lease/sandbox BLOCKED, затем тесты/проверяемое evidence, до любых новых model calls.
 
+### 2026-12-01 — запрос ASAP autonomous development; безопасный offline candidate
+
+**Решение оператора:** запустить автоматическую разработку как можно скорее. Это подтверждает приоритет, но не предоставляет отдельного разрешения на cloud/model calls, bypass ToolProxy/epoch/lease либо release. Действующий `model_calls_authorized=0`; autonomous model execution **NOT_STARTED / BLOCKED_BY_GATES**.
+
+**VERIFIED_LOCAL_OFFLINE_ARTIFACT:** создан кандидат `NWEV21_INFRA01_readonly_adapter_candidate.zip` (SHA256 `16085ae7f931035e895ebc301f4bb2444367105508b95cc7b833e9792bb36319`) с `noemaforge/src/evolution_adapters/nwev21_readonly.py` и `noemaforge/tests/test_nwev21_readonly.py`. Стандартный `py_compile` PASS; `unittest` 5/5 PASS на изолированном локальном кандидате. Это read-only projection из операторского probe в **blocked** `EvolutionWorkItem` и `EvolutionReleaseGateResult`, без emission и model calls. Кандидат **НЕ ЗАПИСАН в GitHub, НЕ установлен и НЕ NF-native E2E validated**. Не считать DEV-012 completed или самостоятельным runtime.
+
+**Next:** подключить кандидат в точный approved lab SHA как отдельный reviewable change, проверить против канонических схем и full native safety boundaries, получить separate model-call authorization, ToolProxy/epoch/lease/sandbox/independent reviewer evidence до автономного запуска. `release=BLOCKED`.
+
 ### DEV-012–DEV-020 — пересмотренный **план**, не выполненные задачи
 
 | DEV | Предлагаемая цель | Минимальный gate |
@@ -256,6 +264,7 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-12-01 | Пользователь приоритизировал ASAP автоматическую разработку; создан локальный offline read-only adapter candidate (5/5 тестов + py_compile PASS), без GitHub code persistence и без запуска автономной модели. | ZIP SHA256 `16085ae7f931035e895ebc301f4bb2444367105508b95cc7b833e9792bb36319`; native/toolproxy/review gates BLOCKED, model_calls_authorized=0. |
 | 2026-11-30 | Принят operator-output offline probe INFRA-01: pin/freeze verified, read-only, simulated NW routing fail-closed, два schema preview без native event emission; следующий шаг native adapter implementation. | `NWEV21-20261123T130839Z-2100f6c96`, lab base `ab12cb61959066fe3f5b7ad12360e497441fabd1`; 0 accepted iterations/0 calls, native runtime false, release BLOCKED. Adapter/15 tests из истории — только UNVERIFIED/PROPOSED. |
 | 2026-11-23 | NWCTX-SMOKE-20261123-01: WRITE/UPDATE persistence smoke test; защита от устаревшей версии PASS. | Первый write commit `81c0bb255bf7a6459a312ff668e3bcb08fb81217` подтверждён read-back (blob `30394c09a73cb831d0c70a181c4c82d5d7b4c678`). Повторная запись с устаревшим blob `9cd962a6a18109769d88fb68ad81a1140785784e` отклонена GitHub HTTP 409, состояние осталось неизменным. Второе обновление — этот commit; резервный Project-снимок требует обновления отдельно. |
 | 2026-11-23 | Уточнено назначение: межчатовый хранитель контекста ChatGPT Project «ОС_ИИ», а не только GitHub-файл. Добавлен протокол start-of-chat/end-of-turn, Source of Truth, Project Instructions и контроль drift снимков. | Прямое решение пользователя; на момент первоначальной проверки Project-файл не был обнаружен; позднее подтверждена его доступность. |
