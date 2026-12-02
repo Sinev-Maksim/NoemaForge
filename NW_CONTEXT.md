@@ -1,7 +1,7 @@
 # NW_CONTEXT — Night Watch × NoemaForge
 
 > **Назначение:** накопительный, проверяемый контекст части NoemaForge, связанной с Night Watch (NW), его автономным циклом разработки (NWEV), интеграцией с NF и текущими ограничениями. Читать перед продолжением работ по NW.  
-> **Последняя содержательная сверка:** 2026-12-01. **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
+> **Последняя содержательная сверка:** 2026-12-02. **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
 > **Область:** NoemaForge / Night Watch. **Видимость:** репозиторий GitHub публичный; не помещать в этот документ приватные логи, секреты, персональные данные, содержимое локальных закрытых каталогов и непроверенные утверждения.
 >
 > Этот файл создан по прямому требованию владельца проекта: **после обработки каждого пользовательского запроса проверять, требуется ли обновить контекст Night Watch**. Если есть значимое изменение, обновлять файл с датой, основанием и оценкой достоверности. Если изменений нет — не делать пустой commit. В отсутствие доступа к GitHub подготовить patch/полный текст и явно обозначить, что репозиторий ещё не обновлён. Новые утверждения не должны превращать PENDING/BLOCKED в PASS без новых evidence.
@@ -38,7 +38,7 @@
 
 > Для всех чатов проекта «ОС_ИИ»: `NW_CONTEXT.md` — межчатовый хранитель контекста Night Watch/NWEV. Перед работой по Night Watch сначала найди и прочитай актуальную GitHub-версию `Sinev-Maksim/NoemaForge` → `NW_CONTEXT.md` (до merge PR #355: ветка `codex/task-nw-context-20261123`); при недоступности используй прикреплённую к Project копию, отмечая её дату и возможную устарелость. После каждого запроса проверяй, изменился ли NW-контекст. Если изменился, обновляй тот же файл с точными SHA/run/evidence на отдельной ветке/PR; после записи проверяй read-back. Если доступ к записи отсутствует, выдавай patch и честно отмечай `NOT_PERSISTED`. Не повторяй завершённые циклы, не обходи review, ToolProxy, epoch, sandbox и release gates; `BLOCKED` не превращай в PASS без доказательств. Для нерелевантных запросов не делай пустых commits.
 
-## 1. Краткий текущий статус (2026-12-01)
+## 1. Краткий текущий статус (2026-12-02)
 
 | Слой | Состояние и evidence |
 |---|---|
@@ -51,7 +51,7 @@
 | Реальный NF-native runtime | `native_runtime_connected=false`. Нет подтверждённых ToolProxy/epoch/lease, независимого review, CodeRabbit и sandbox. |
 | Release и публикация | `release=BLOCKED`, `publication=false`. Debian target acceptance = `BLOCKED_TARGET_UNAVAILABLE`. |
 | INFRA-01 offline contract probe (operator output 2026-11-30) | `ok=true`, `no_writes=true`, parent pin verified; 574 frozen test **files** verified. Router sealed reference returned `LOCAL_REVIEW_CODE_BLOCK` with `review_gate_pass=false`, CodeRabbit required, missing providers. Preview schema subset only; no native events emitted. |
-| Текущая ближайшая задача | Draft PR #357 exact head `56c0dc592c4f98338c713272ec711315750e9bb6`: **4/4 GitHub CI PASS, 57/57 targeted offline tests PASS**; next operator exact-SHA Windows/target read-only diagnostics and live independent reviewer/ToolProxy-epoch-lease/sandbox/E2E evidence. **Model calls=0, release BLOCKED**. |
+| Текущая ближайшая задача | **2026-12-02 VERIFIED_OPERATOR_OUTPUT:** Windows separate-lab exact-SHA check PASS (44/44 NW + 13/13 NWEV21; A0–A2 true) at PR #357 commit `56c0dc592c4f98338c713272ec711315750e9bb6`. Next: Debian read-only observation and independent exact-head review; A3–A6 blocked, model calls=0, release BLOCKED. |
 
 **Не путать три типа успеха:** (1) пакет прошёл offline self-test; (2) лабораторная итерация получила advisory review; (3) код прошёл NF-native gates и target acceptance. Ни (1), ни (2) не означают (3).
 
@@ -210,9 +210,19 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 **REVIEW STATUS:** GitHub reports zero independent PR reviews and zero review threads on PR #357 at last check. `CodeRabbit` and independent architecture review remain **BLOCKED/PENDING** despite 4/4 CI success.
 
-**OPERATOR HANDOFF ARTIFACT:** `NWEV21_ExactSHA_Operator_Readiness_20261201.zip`, local SHA256 `4316602268bc043ecb66f54a67045bc7f7cb63c02d1c868c47160efb991a658b`; ZIP manifest/read-back and `sh -n` validation of Debian read-only script passed. Includes (a) Windows PowerShell exact Git HEAD/approved ancestor + legacy/NWEV unittest + fail-closed preflight; (b) Debian socket/service/sandbox binary observational script (no token access or runtime calls); (c) historical operator probe JSON and README. **Windows PowerShell execution and Debian target observations NOT YET RECEIVED**, and scripts do not themselves certify capability, epoch, exclusive lease, sandbox isolation or target acceptance.
+**OPERATOR HANDOFF ARTIFACT:** `NWEV21_ExactSHA_Operator_Readiness_20261201.zip`, local SHA256 `4316602268bc043ecb66f54a67045bc7f7cb63c02d1c868c47160efb991a658b`; ZIP manifest/read-back and `sh -n` validation of Debian read-only script passed. Includes (a) Windows PowerShell exact Git HEAD/approved ancestor + legacy/NWEV unittest + fail-closed preflight; (b) Debian socket/service/sandbox binary observational script (no token access or runtime calls); (c) historical operator probe JSON and README. **Windows PowerShell execution RECEIVED 2026-12-02 (VERIFIED_OPERATOR_OUTPUT), Debian target observations NOT YET RECEIVED.** Scripts do not themselves certify capability, epoch, exclusive lease, sandbox isolation or target acceptance.
 
 **Gates unchanged:** `model_calls_authorized=0`, `dev_iterations_accepted=0`, `native_runtime_connected=false`, `release=BLOCKED`, `publication=false`. Exact next action: operator executes isolated read-only check on existing lab checkout at SHA `56c0dc...` and Debian observation if available; independently verify NF-native reviewer, ToolProxy/Contract Epoch/capability/lease, generated-test sandbox and E2E; request separate explicit authorization before any model calls. No merge, production deployment or release.
+
+### 2026-12-02 — Windows operator exact-SHA verification completed
+
+**VERIFIED_OPERATOR_OUTPUT:** оператор передал полный вывод `NWEV21_Windows_ExactSHA_ReadOnly.ps1`, запущенного в отдельном Windows worktree для candidate SHA `56c0dc592c4f98338c713272ec711315750e9bb6`. Текстовый evidence — `Вставленный текст(20261202-171735).txt` в разговоре ChatGPT Project (частные пути не копируются в публичный GitHub). Результат: `test_night_watch_*.py` **44/44 PASS**, `test_nwev21_*.py` **13/13 PASS**, строка `NWEV21_WINDOWS_OFFLINE_CHECKS_PASSED` и read-only JSON `kind=NWEV21PrestartDiagnostic`, `run_id=NWEV21-20261123T130839Z-2100f6c96`, `approved_lab_sha=ab12cb61959066fe3f5b7ad12360e497441fabd1`. Внутри fixture негативный argparse usage stderr ожидаем и test PASS; не считать ошибкой CLI оператора.
+
+**Preflight gates:** A0 exact approved Git ancestry **true**; A1 existing run/probe **true**; A2 native preview contracts + no-provider route **true**; `source.ok=true`, `source.failures=[]`. A3 live independent review **false**, A4 ToolProxy/Contract Epoch/capability/exclusive lease **false**, A5 sandbox **false**, A6 native E2E/target acceptance **false**, A7 release/publication **false**. На Windows `toolproxy_unix_socket_observed=false`, `sandbox_binary_available=false` — это ограничение Windows, не доказательство отсутствия сервисов на Debian. `model_calls_authorized=0`, `native_execution_started=false`, `status=BLOCKED`, `mode=READ_ONLY_NO_LAUNCH`. Сам probe не создаёт native events, не запускает Claude/Codex.
+
+**GITHUB CHECK, 2026-12-02:** PR #357 — на момент проверки ни review submissions, ни review threads; ветка по сравнению с `release/0.33.0-dev` ahead 16 / behind 1, merge-base `ab12cb61959066fe3f5b7ad12360e497441fabd1`. Независимый CodeRabbit review **не подтверждён**. Прежняя CI-аттестация commit `56c0dc...` — 4/4 workflows SUCCESS (записана выше), но не равна live reviewer/target acceptance.
+
+**NEXT without repeat:** НЕ выполнять заново Windows fixture/probe. На настоящем Debian NF host через предоставленный read-only `NWEV21_Debian_Observations_ReadOnly.sh` собрать OS/service/socket/sandbox observations (без sudo, tokens, model execution); затем обеспечить независимый exact-SHA CodeRabbit/архитектурный review и проверить живые A4–A6 отдельными trusted инструментами. Никаких model calls, merge, release без отдельного разрешения.
 
 ### DEV-012–DEV-020 — пересмотренный **план**, не выполненные задачи
 
@@ -288,6 +298,7 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-12-02 | Получен Windows operator exact-SHA read-only output: native NW 44/44 PASS, NWEV21 13/13 PASS, A0–A2 true, status BLOCKED; Debian review/ToolProxy/lease/sandbox/E2E остаются заблокированы. | Candidate SHA `56c0dc592c4f98338c713272ec711315750e9bb6`, run `NWEV21-20261123T130839Z-2100f6c96`; `NWEV21_WINDOWS_OFFLINE_CHECKS_PASSED`; 0 new model calls, no native launch, GitHub PR #357 reviews=0. |
 | 2026-12-01 | NWEV21 target CI исправлен, exact head `56c0dc...` получил 4/4 штатных workflow SUCCESS и 57/57 целевых тестов (44 native NW + 13 NWEV21). Подготовлен exact-SHA operator ZIP. | Premerge run `46683349241` / job `142770934908`; PR #357 reviews=0; operator ZIP SHA256 `4316602268bc043ecb66f54a67045bc7f7cb63c02d1c868c47160efb991a658b`; A3-A6 BLOCKED, model_calls=0. |
 | 2026-12-01 | Native router/observer (5 pinned source/tests/schema files) портированы в draft PR #357; создан prestart diagnostic без model launch. | Branch HEAD `19aa05d7c1e33ff592196d4a8d427dea0b68c6f4`, source blobs matching historical `02d601...`; локальный preflight ZIP SHA256 `bdb483...`; targeted new tests и native gates PENDING/BLOCKED, model_calls=0. |
 | 2026-12-01 | NWEV21 INFRA-01 read-only projection candidate записан в кодовую ветку и открыт draft PR #357, без интеграции и без модельных вызовов. | Branch `codex/task-nwev21-infra01-readonly-20261201`, exact ancestor `ab12cb61959066fe3f5b7ad12360e497441fabd1`, head `f22a4a19e782062f7bf3d1d8ba4f97c04f200a51`; GitHub file read-back PASS, offline 6/6 PASS, CI pending, target branch SHA drift, all native gates BLOCKED. |
