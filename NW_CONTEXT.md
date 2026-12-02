@@ -48,10 +48,10 @@
 | Родительский checkpoint | Git HEAD `5306d41a92f7c35ba38def068ab4ce8e70efa6a2`; checkpoint SHA256 `c42c2fc2bb985a5f7015881f04db6e617220bc07f4116a7b927ae0ac7cebd756`. |
 | Подготовленный NWEV v2.1 run | `NWEV21-20261123T130839Z-2100f6c96`, `PREPARED_INTEGRATION_BLOCKED`; native Git ancestry сохранена, workspace CLEAN, freeze verified: **574 файла тестов по SHA**, а **не 574 выполненных теста**. |
 | Разрешение модельных вызовов в NWEV21 | `model_calls_authorized=0`. Новые Claude/Codex-вызовы не разрешены этим preflight. |
-| Реальный NF-native runtime | `native_runtime_connected=false`. Нет подтверждённых ToolProxy/epoch/lease, независимого review, CodeRabbit и sandbox. |
+| Реальный NF-native runtime | `native_runtime_connected=false`. **2026-12-02 USER_REPORTED:** Debian-host сейчас недоступен из-за деградирующего диска; никакого чтения, запуска или установки на нём ради NW до решения вопроса сохранности данных. ToolProxy/epoch/lease/review/sandbox не подтверждены. |
 | Release и публикация | `release=BLOCKED`, `publication=false`. Debian target acceptance = `BLOCKED_TARGET_UNAVAILABLE`. |
 | INFRA-01 offline contract probe (operator output 2026-11-30) | `ok=true`, `no_writes=true`, parent pin verified; 574 frozen test **files** verified. Router sealed reference returned `LOCAL_REVIEW_CODE_BLOCK` with `review_gate_pass=false`, CodeRabbit required, missing providers. Preview schema subset only; no native events emitted. |
-| Текущая ближайшая задача | **2026-12-02 VERIFIED_OPERATOR_OUTPUT:** Windows separate-lab exact-SHA check PASS (44/44 NW + 13/13 NWEV21; A0–A2 true) at PR #357 commit `56c0dc592c4f98338c713272ec711315750e9bb6`. Next: Debian read-only observation and independent exact-head review; A3–A6 blocked, model calls=0, release BLOCKED. |
+| Текущая ближайшая задача | **2026-12-02 VERIFIED_OPERATOR_OUTPUT:** Windows separate-lab exact-SHA check PASS (44/44 NW + 13/13 NWEV21; A0–A2 true) at PR #357 commit `56c0dc592c4f98338c713272ec711315750e9bb6`. Next: Windows clean-lab development + independent exact-head review; Debian observation **DEFERRED_BY_HARDWARE_RISK**. A3–A6 blocked, model calls=0, release BLOCKED. |
 
 **Не путать три типа успеха:** (1) пакет прошёл offline self-test; (2) лабораторная итерация получила advisory review; (3) код прошёл NF-native gates и target acceptance. Ни (1), ни (2) не означают (3).
 
@@ -222,7 +222,15 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 **GITHUB CHECK, 2026-12-02:** PR #357 — на момент проверки ни review submissions, ни review threads; ветка по сравнению с `release/0.33.0-dev` ahead 16 / behind 1, merge-base `ab12cb61959066fe3f5b7ad12360e497441fabd1`. Независимый CodeRabbit review **не подтверждён**. Прежняя CI-аттестация commit `56c0dc...` — 4/4 workflows SUCCESS (записана выше), но не равна live reviewer/target acceptance.
 
-**NEXT without repeat:** НЕ выполнять заново Windows fixture/probe. На настоящем Debian NF host через предоставленный read-only `NWEV21_Debian_Observations_ReadOnly.sh` собрать OS/service/socket/sandbox observations (без sudo, tokens, model execution); затем обеспечить независимый exact-SHA CodeRabbit/архитектурный review и проверить живые A4–A6 отдельными trusted инструментами. Никаких model calls, merge, release без отдельного разрешения.
+**NEXT without repeat (updated 2026-12-02):** НЕ выполнять заново Windows fixture/probe. **Debian observation DEFERRED:** по сообщению владельца накопитель хоста деградирует, OS недоступна; никаких диагностических запусков, тестов или установок на этот накопитель. Продолжить review PR #357 и read-only/offline разработку в здоровой Windows-лаборатории; при наличии отдельного исправного накопителя допустимо подготовить disposable WSL2/VM Linux **как лабораторную симуляцию**, не как Debian target acceptance. Реальные A4–A6 останутся BLOCKED до независимой аттестации изолированного Linux control plane и последующей стабильной целевой машины. В приоритете сохранение пользовательских данных на неисправном диске отдельно от NW-разработки. Никаких model calls, merge, release без отдельного разрешения.
+
+### 2026-12-02 — Debian target temporarily unavailable due to storage failure
+
+**USER_REPORTED (not independently hardware-verified):** Debian с NF сейчас недоступен; его диск деградирует. Это **новый операционный блокер** `DEBIAN_TARGET_HARDWARE_UNAVAILABLE`, а не результат проверки Debian-host. Прежняя отметка `BLOCKED_TARGET_UNAVAILABLE` сохраняется; никакие A4/A5/A6 или release gates не меняют статус на PASS.
+
+**Safety / scope decision:** не предлагать загрузки, сканирования, fsck, тесты NVMe/HDD, восстановление ОС, запуск NW/NF, чтение токенов или другие операции, способные увеличивать нагрузку на проблемный накопитель, пока владелец не решит вопрос сохранения данных. Нет нового разрешения на cloud/model calls, merge, release, dangerous operations.
+
+**NEXT available path:** Windows clean lab с подтверждёнными A0–A2 и 57/57 offline tests; exact-SHA PR #357 review/architecture work и корректировка неисполняемых контрактов. При необходимости для Unix-specific checks использовать **только отдельный исправный диск** и одноразовую WSL2/VM Linux среду; её результат фиксировать как `TEMP_LINUX_LAB_EVIDENCE`, **не** `DEBIAN_TARGET_ACCEPTANCE`. Возвращаться к native runtime/e2e только после восстановления надёжного storage/target и отдельных approval. Current `model_calls_authorized=0`, `native_runtime_connected=false`, `release=BLOCKED`, `publication=false`.
 
 ### DEV-012–DEV-020 — пересмотренный **план**, не выполненные задачи
 
@@ -298,6 +306,7 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-12-02 | Debian-host недоступен из-за деградирующего диска (сообщение пользователя); диагностика/запуск на нём отложены ради сохранности данных. Перенос следующего этапа на здоровую Windows lab и independent PR review; временная Linux VM/WSL2 не является target acceptance. | USER_REPORTED, hardware not independently verified; `DEBIAN_TARGET_HARDWARE_UNAVAILABLE`, A3–A6 BLOCKED, model_calls=0, no merge/release. |
 | 2026-12-02 | Получен Windows operator exact-SHA read-only output: native NW 44/44 PASS, NWEV21 13/13 PASS, A0–A2 true, status BLOCKED; Debian review/ToolProxy/lease/sandbox/E2E остаются заблокированы. | Candidate SHA `56c0dc592c4f98338c713272ec711315750e9bb6`, run `NWEV21-20261123T130839Z-2100f6c96`; `NWEV21_WINDOWS_OFFLINE_CHECKS_PASSED`; 0 new model calls, no native launch, GitHub PR #357 reviews=0. |
 | 2026-12-01 | NWEV21 target CI исправлен, exact head `56c0dc...` получил 4/4 штатных workflow SUCCESS и 57/57 целевых тестов (44 native NW + 13 NWEV21). Подготовлен exact-SHA operator ZIP. | Premerge run `46683349241` / job `142770934908`; PR #357 reviews=0; operator ZIP SHA256 `4316602268bc043ecb66f54a67045bc7f7cb63c02d1c868c47160efb991a658b`; A3-A6 BLOCKED, model_calls=0. |
 | 2026-12-01 | Native router/observer (5 pinned source/tests/schema files) портированы в draft PR #357; создан prestart diagnostic без model launch. | Branch HEAD `19aa05d7c1e33ff592196d4a8d427dea0b68c6f4`, source blobs matching historical `02d601...`; локальный preflight ZIP SHA256 `bdb483...`; targeted new tests и native gates PENDING/BLOCKED, model_calls=0. |
