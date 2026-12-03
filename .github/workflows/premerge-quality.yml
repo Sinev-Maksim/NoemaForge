@@ -236,6 +236,7 @@ jobs:
           set -euo pipefail
           python -B -m unittest discover -s noemaforge/tests -p 'test_night_watch_*.py' -v
           python -B -m unittest discover -s noemaforge/tests -p 'test_nwev21_*.py' -v
+          python -B -m unittest discover -s noemaforge/tests -p 'test_windows_native_*.py' -v
 
       - name: Summary
         run: echo "All premerge quality gates passed."
