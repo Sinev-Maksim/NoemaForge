@@ -1,7 +1,7 @@
 # NW_CONTEXT — Night Watch × NoemaForge
 
 > **Назначение:** накопительный, проверяемый контекст части NoemaForge, связанной с Night Watch (NW), его автономным циклом разработки (NWEV), интеграцией с NF и текущими ограничениями. Читать перед продолжением работ по NW.  
-> **Последняя содержательная сверка:** 2026-12-02. **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
+> **Последняя содержательная сверка:** 2026-12-03. **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
 > **Область:** NoemaForge / Night Watch. **Видимость:** репозиторий GitHub публичный; не помещать в этот документ приватные логи, секреты, персональные данные, содержимое локальных закрытых каталогов и непроверенные утверждения.
 >
 > Этот файл создан по прямому требованию владельца проекта: **после обработки каждого пользовательского запроса проверять, требуется ли обновить контекст Night Watch**. Если есть значимое изменение, обновлять файл с датой, основанием и оценкой достоверности. Если изменений нет — не делать пустой commit. В отсутствие доступа к GitHub подготовить patch/полный текст и явно обозначить, что репозиторий ещё не обновлён. Новые утверждения не должны превращать PENDING/BLOCKED в PASS без новых evidence.
@@ -38,7 +38,7 @@
 
 > Для всех чатов проекта «ОС_ИИ»: `NW_CONTEXT.md` — межчатовый хранитель контекста Night Watch/NWEV. Перед работой по Night Watch сначала найди и прочитай актуальную GitHub-версию `Sinev-Maksim/NoemaForge` → `NW_CONTEXT.md` (до merge PR #355: ветка `codex/task-nw-context-20261123`); при недоступности используй прикреплённую к Project копию, отмечая её дату и возможную устарелость. После каждого запроса проверяй, изменился ли NW-контекст. Если изменился, обновляй тот же файл с точными SHA/run/evidence на отдельной ветке/PR; после записи проверяй read-back. Если доступ к записи отсутствует, выдавай patch и честно отмечай `NOT_PERSISTED`. Не повторяй завершённые циклы, не обходи review, ToolProxy, epoch, sandbox и release gates; `BLOCKED` не превращай в PASS без доказательств. Для нерелевантных запросов не делай пустых commits.
 
-## 1. Краткий текущий статус (2026-12-02)
+## 1. Краткий текущий статус (2026-12-03)
 
 | Слой | Состояние и evidence |
 |---|---|
@@ -51,7 +51,7 @@
 | Реальный NF-native runtime | `native_runtime_connected=false`. **2026-12-02 USER_REPORTED:** Debian-host сейчас недоступен из-за деградирующего диска; никакого чтения, запуска или установки на нём ради NW до решения вопроса сохранности данных. ToolProxy/epoch/lease/review/sandbox не подтверждены. |
 | Release и публикация | `release=BLOCKED`, `publication=false`. Debian target acceptance = `BLOCKED_TARGET_UNAVAILABLE`. |
 | INFRA-01 offline contract probe (operator output 2026-11-30) | `ok=true`, `no_writes=true`, parent pin verified; 574 frozen test **files** verified. Router sealed reference returned `LOCAL_REVIEW_CODE_BLOCK` with `review_gate_pass=false`, CodeRabbit required, missing providers. Preview schema subset only; no native events emitted. |
-| Текущая ближайшая задача | **USER_DIRECTIVE 2026-12-02:** move autonomous-dev target preparation to **Windows host + new isolated WSL2 Ubuntu on a verified healthy Windows SSD** (candidate `WINDOWS_WSL2_LAB`, NOT YET INSTALLED/TESTED); keep exact reviewed source SHA `56c0dc592c4f98338c713272ec711315750e9bb6` and run unchanged. Windows pure offline A0–A2 true/57 tests PASS; WSL2 PowerShell bootstrap STOPPED_BEFORE_EXECUTION (`PSSecurityException` unsigned scripts), WSL2 status UNKNOWN; A3–A6 unverified; Debian **DEFERRED_BY_HARDWARE_RISK**; 0 model calls, no native launch/release. |
+| Текущая ближайшая задача | **2026-12-03 VERIFIED_OPERATOR_OUTPUT (Windows WSL2 host inspect):** ZIP SHA256 MATCH, all three PS1 scripts parse PASS, WSL 2.4.11 installed but `wsl --status` prints `WSL2 не поддерживается текущей конфигурацией компьютера` and advises enabling Virtual Machine Platform + firmware virtualization. Existing `docker-desktop` distro STOPPED; Ubuntu not installed. D: 121 GiB free, health not attested. Next: read-only host virtualization flags and feature state; no WSL2 install until environment proven. Previous exact-SHA 57/57 tests A0–A2 PASS. A3–A7 BLOCKED, model_calls=0, release BLOCKED. |
 
 **Не путать три типа успеха:** (1) пакет прошёл offline self-test; (2) лабораторная итерация получила advisory review; (3) код прошёл NF-native gates и target acceptance. Ни (1), ни (2) не означают (3).
 
@@ -248,6 +248,14 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 **NEXT (proposed, not operator-executed):** сначала `Get-ExecutionPolicy -List`; проверить SHA256 скачанного ZIP `a563eb3f2dfcd313af81e1c82dd5dcdd76d47f2cc2457e7f7eb5a354436a8358`; после проверки `Unblock-File` строго на скриптах этого пакета (Microsoft RemoteSigned flow, no global policy changes); повторить parser/self-check and inspect. При effective `AllSigned`/`Restricted` или доменных MachinePolicy/UserPolicy не считать `Unblock-File` достаточным, сначала получить вывод policy; при корпоративном запрете не обходить администраторскую политику. **WSL2_INSTALL_NOT_STARTED**, `model_calls_authorized=0`, `native_runtime_connected=false`, `release=BLOCKED`.
 
+### 2026-12-03 — WSL2 host-inspection result: virtualization prerequisite BLOCKED
+
+**VERIFIED_OPERATOR_OUTPUT:** архив `NWEV21_Windows_WSL2_Staging_20261202.zip` SHA256 `a563eb3f2dfcd313af81e1c82dd5dcdd76d47f2cc2457e7f7eb5a354436a8358` соответствует ожидаемому; `00_Windows_Parse_Scripts.ps1` дал `PS_SCRIPT_PARSE_ALL_PASS` для `01_Windows_WSL2_Inspect.ps1`, `02_Windows_WSL2_Install_OptIn.ps1`, `03_Windows_WSL2_Stage.ps1`. `01_Windows_WSL2_Inspect.ps1` выдал `WSL_VERSION=2.4.11.0`, kernel `5.15.167.4-1`, Windows `10.0.26100.9711`; `wsl --status` при `WSL_COMMAND_EXIT=0` одновременно сообщает **`WSL2 не поддерживается текущей конфигурацией компьютера`**, требует `Платформа виртуальной машины` и BIOS/UEFI virtualization. Нельзя считать 0 exit доказательством WSL2 runtime.
+
+**Observed:** `wsl --list --verbose` показывает только `docker-desktop Stopped 2` (не переиспользовать, не удалять). План размещения Ubuntu: диск D:, тип `Fixed`, 121 GiB available; `DISK_HEALTH=NOT_ATTESTED`. На этой проверке **не подтверждены** наличие Ubuntu, работающий WSL2, kernel launch, VMP state, UEFI virtualization state или hypervisor boot policy. Никаких install/stage/model calls; WSL2 `NOT_ATTESTED`, A3–A7 BLOCKED.
+
+**NEXT read-only:** в административном PowerShell вывести `Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform` и `Microsoft-Windows-Subsystem-Linux`, `Get-CimInstance Win32_Processor` с `VirtualizationFirmwareEnabled` и SLAT, `Get-CimInstance Win32_ComputerSystem` HypervisorPresent, `bcdedit /enum {current}` hypervisorlaunchtype; проверить до включения компонентов или возможной перезагрузки. Если VMP disabled — отдельное подтверждаемое включение + restart; если UEFI virtualization disabled — ручная настройка BIOS. Не обращаться к деградирующему Debian-диску. Никаких изменений native gate/auto-launch semantics.
+
 ### DEV-012–DEV-020 — пересмотренный **план**, не выполненные задачи
 
 | DEV | Предлагаемая цель | Минимальный gate |
@@ -323,6 +331,7 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
 | 2026-12-02 | Debian-host недоступен из-за деградирующего диска (сообщение пользователя); диагностика/запуск на нём отложены ради сохранности данных. Перенос следующего этапа на здоровую Windows lab и independent PR review; временная Linux VM/WSL2 не является target acceptance. | USER_REPORTED, hardware not independently verified; `DEBIAN_TARGET_HARDWARE_UNAVAILABLE`, A3–A6 BLOCKED, model_calls=0, no merge/release. |
+| 2026-12-03 | Windows PowerShell execution issue resolved for WSL2 staging: ZIP SHA match and 3 PS1 parsers PASS. WSL installed, but host says WSL2 unsupported current VM configuration; existing docker-desktop stopped; Ubuntu not yet present. | Operator `01_Windows_WSL2_Inspect.ps1` output: WSL 2.4.11, Windows 26100.9711, D: 121 GiB, `WSL2_RUNTIME=NOT_ATTESTED`; inspect VMP/UEFI/hypervisor flags next; A3–A7 BLOCKED, model_calls=0. |
 | 2026-12-02 | Windows WSL2 bootstrap scripts cannot start: PowerShell blocks unsigned downloaded PS1 files with PSSecurityException before parser and inspect; no WSL status captured. | Operator PowerShell output for `00_Windows_Parse_Scripts.ps1` and `01_Windows_WSL2_Inspect.ps1`; inspect effective ExecutionPolicy then verify ZIP SHA and unblock only reviewed scripts if permissible; no model calls/install. |
 | 2026-12-02 | По требованию пользователя переносим подготовку автономного NW/NWEV на Windows-хост через изолированный WSL2 Ubuntu на здоровом диске; создан локальный opt-in пакет (установка/стейджинг не выполнялись). | ZIP SHA256 `a563eb3f2dfcd313af81e1c82dd5dcdd76d47f2cc2457e7f7eb5a354436a8358`; bash -n / non-WSL refusal verified; WSL2/PowerShell execution NOT VERIFIED, A3–A7 BLOCKED, model_calls=0. |
 | 2026-12-02 | Получен Windows operator exact-SHA read-only output: native NW 44/44 PASS, NWEV21 13/13 PASS, A0–A2 true, status BLOCKED; Debian review/ToolProxy/lease/sandbox/E2E остаются заблокированы. | Candidate SHA `56c0dc592c4f98338c713272ec711315750e9bb6`, run `NWEV21-20261123T130839Z-2100f6c96`; `NWEV21_WINDOWS_OFFLINE_CHECKS_PASSED`; 0 new model calls, no native launch, GitHub PR #357 reviews=0. |
