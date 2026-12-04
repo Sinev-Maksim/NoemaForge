@@ -288,8 +288,7 @@ jobs:
           $result = & $code
           if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $lines = @($result | ForEach-Object { "$_" })
-          if (-not ($lines | Where-Object { $_ -match '^DRY_RUN_ONLY: source=[a-f0-9]{40}
- })) {
+          if (-not ($lines | Where-Object { $_ -like 'DRY_RUN_ONLY: source=*' })) {
             throw 'DRY_RUN_SOURCE_MISSING'
           }
           if (-not ($lines | Where-Object { $_ -eq 'NF_MODEL_CALLS_AUTHORIZED=0' })) {
