@@ -12,6 +12,11 @@ name: Premerge quality gate
 # === End NoemaForge File Header ===
 
 on:
+  # Read-only validation for this isolated native Windows agent staging lane.
+  # No Claude/Codex calls, version bumps, deploys or releases are triggered here.
+  push:
+    branches:
+      - 'nw/windows-native-agent-lane-20261204'
   pull_request:
     branches:
       - release/0.32.2-hardening
