@@ -134,6 +134,11 @@ def classify(text: str, *, log_bytes: int | None = None) -> dict[str, Any]:
                 break
         if report["error_class"] == "CLAUDE_REPORTED_ERROR" and re.search(r"\bapi error\b", text_to_classify, re.I):
             report["error_class"] = "API_ERROR_UNCLASSIFIED"
+        if report["error_class"] == "CLAUDE_REPORTED_ERROR" and subtype in {
+            "error_max_turns", "error_during_execution", "error_max_budget_usd",
+            "error_context_window", "error_max_structured_output_retries",
+        }:
+            report["error_class"] = "CLAUDE_RESULT_" + subtype.upper()
     # Usage fields demonstrate tokens reported by the CLI, not actual billing.
     if (report["input_tokens"] or 0) > 0 or (report["output_tokens"] or 0) > 0:
         report["provider_call_proven"] = True
