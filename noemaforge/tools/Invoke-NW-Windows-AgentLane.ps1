@@ -54,6 +54,7 @@ $report = [ordered]@{
     worktree = $worktree
     evidence_dir = $evidence
     status = 'STARTED'
+    error = $null
     claude_calls_attempted = 0
     codex_calls_attempted = 0
     native_nf_model_calls_authorized = 0
@@ -107,22 +108,35 @@ $inWorktree = $false
 try {
     Push-Location -LiteralPath $worktree
     $inWorktree = $true
-    & py -3 -B (Join-Path $worktree 'noemaforge\tools\windows_native_code_inventory.py') --repo-root $worktree --output (Join-Path $evidence 'code-inventory.json') *> (Join-Path $evidence 'inventory.log')
+    $inventoryLog = Join-Path $evidence 'inventory.log'
+    $inventoryOut = Join-Path $evidence 'code-inventory.json'
+    & py -3 -B (Join-Path $worktree 'noemaforge\tools\windows_native_code_inventory.py') --repo-root $worktree --output $inventoryOut *> $inventoryLog
     if ($LASTEXITCODE -ne 0) { throw 'CODE_INVENTORY_FAILED' }
 
     for ($round = 1; $round -le $ReviewRounds; $round++) {
         $report.claude_calls_attempted++
         SaveReport
         Write-Host ('CLAUDE_IMPLEMENTATION_ROUND=' + $round)
-        & claude -p $prompt --restricted --tools 'Read,Glob,Grep,Edit,Write' --disallowedTools 'mcp__*' --permission-mode acceptEdits --permission-prompts none --max-turns $ClaudeMaxTurns --max-budget-usd $ClaudeMaxUsdPerRound --output-format json *> (Join-Path $evidence ('claude-' + $round + '.json'))
+        $claudeLog = Join-Path $evidence ('claude-' + $round + '.json')
+        & claude -p $prompt --restricted --tools 'Read,Glob,Grep,Edit,Write' --disallowedTools 'mcp__*' --permission-mode acceptEdits --permission-prompts none --max-turns $ClaudeMaxTurns --max-budget-usd $ClaudeMaxUsdPerRound --output-format json *> $claudeLog
         if ($LASTEXITCODE -ne 0) { throw ('CLAUDE_FAILED_ROUND_' + $round) }
         CheckAgentChanges
+        $newFiles = @(git -C $worktree ls-files --others --exclude-standard)
+        if ($LASTEXITCODE -ne 0) { throw 'UNTRACKED_FILES_UNAVAILABLE' }
+        foreach ($newFile in $newFiles) {
+            & git -C $worktree add -N -- $newFile
+            if ($LASTEXITCODE -ne 0) { throw ('INTENT_TO_ADD_FAILED: ' + $newFile) }
+        }
         RunWindowsTests (Join-Path $evidence ('tests-' + $round + '.log'))
         $reviewFile = Join-Path $evidence ('codex-review-' + $round + '.md')
         $reviewPrompt = 'Independent security review of current UNCOMMITTED diff against HEAD. Read AGENTS.md and noemaforge/configs/windows-native-code-map.json. Give first line exactly Verdict: PASS or Verdict: FAIL, then Blocking Issues and Tests. Must remain fail-closed: no real ToolProxy handler, ACL/epoch/lease/sandbox assertions, models or host subprocess.'
         $report.codex_calls_attempted++
         SaveReport
-        & codex exec --sandbox read-only --output-last-message $reviewFile $reviewPrompt *> (Join-Path $evidence ('codex-' + $round + '.log'))
+        $diffStat = Join-Path $evidence ('diff-' + $round + '.stat')
+        & git -C $worktree diff --stat HEAD *> $diffStat
+        if ($LASTEXITCODE -ne 0) { throw 'DIFF_STAT_FAILED' }
+        $codexLog = Join-Path $evidence ('codex-' + $round + '.log')
+        & codex exec --sandbox read-only --output-last-message $reviewFile $reviewPrompt *> $codexLog
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $reviewFile)) { throw 'CODEX_REVIEW_FAILED' }
         $review = Get-Content -LiteralPath $reviewFile -Raw
         $verdict = if ($review -match '(?mi)^Verdict:\s*PASS\s*$') { 'PASS' } else { 'FAIL_OR_UNKNOWN' }
@@ -131,7 +145,7 @@ try {
         if ($verdict -eq 'PASS') { break }
         $prompt = 'Revise the bounded adapter ONLY to address these blocking Codex findings. Preserve ALL restrictions and allowed file paths. Review: ' + $review.Substring(0, [Math]::Min(12000,$review.Length))
     }
-    $report.status = 'LAB_CODE_REVIEWED_NOT_NATIVE_ATTESTED'
+    $report.status = if ($verdict -eq 'PASS') { 'LAB_CODEX_ADVISORY_PASS_NOT_NATIVE_ATTESTED' } else { 'LAB_REVIEW_BLOCKED' }
     SaveReport
     Write-Host ('NW_WINDOWS_AGENT_LANE_FINISHED: report=' + $reportPath)
     Write-Host ('WORKTREE=' + $worktree)
