@@ -73,6 +73,8 @@ if (-not $Review) {
     return
 }
 if ($metadata.can_request_readonly_codex_review -ne $true) {
+    # Safe structural evidence, no generated code or private agent transcripts.
+    Write-Output ($metadata | ConvertTo-Json -Depth 10)
     throw 'STATIC_PYTHON_GATE_BLOCKED_NO_CODEX_CALL'
 }
 if (!(Get-Command codex -ErrorAction SilentlyContinue)) {
