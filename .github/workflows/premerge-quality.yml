@@ -380,6 +380,23 @@ jobs:
           }
           Write-Host 'NW_CLAUDE_AUTH_EXPIRY_OFFLINE_SELFTEST_PASS'
 
+      - name: Parse bounded Windows TURN_LIMIT recovery controller (no provider)
+        shell: powershell
+        run: |
+          $code = 'noemaforge/tools/Invoke-NW-Windows-PartialRecovery.ps1'
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath $code).Path,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw 'NW_PARTIAL_RECOVERY_PS51_PARSER_FAILED'
+          }
+          Write-Host 'NW_PARTIAL_RECOVERY_PS51_PARSER_PASS'
+
       - name: Windows native agent launcher offline dry-run
         shell: pwsh
         run: |
