@@ -292,6 +292,57 @@ jobs:
           }
           Write-Host 'POWERSHELL51_NATIVE_STDERR_SELFTEST_PASS'
 
+      - name: Classify synthetic Claude failure without exposing private logs
+        shell: powershell
+        run: |
+          $code = 'noemaforge/tools/Inspect-NW-Windows-AgentRun.ps1'
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath $code).Path,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) { throw 'INSPECT_RUN_PARSER_FAILED' }
+          $originalLocalAppData = $env:LOCALAPPDATA
+          $tempRoot = Join-Path $env:RUNNER_TEMP 'nw-inspection-fixture'
+          $env:LOCALAPPDATA = $tempRoot
+          try {
+            $runId = '20261204T010101'
+            $logDir = Join-Path $tempRoot ('NoemaForge\agent-runs\' + $runId)
+            New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+            $worktreeRoot = (Resolve-Path '.').Path
+            $head = (git rev-parse HEAD).Trim()
+            $fixture = [ordered]@{
+              apiVersion = 'noemaforge.windows-agent-lane/v1'
+              status = 'BLOCKED'
+              source_sha = $head
+              worktree = $worktreeRoot
+              error = 'CLAUDE_FAILED_ROUND_1'
+              claude_calls_attempted = 1
+              codex_calls_attempted = 0
+            }
+            $fixture | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $logDir 'run-report.json') -Encoding UTF8
+            'error: unknown option --permission-prompts (PRIVATE_TOKEN_EXAMPLE_MUST_NOT_LEAK)' |
+              Set-Content -LiteralPath (Join-Path $logDir 'claude-1.json') -Encoding UTF8
+            $diagnostic = & $code -RunId $runId -SkipCliProbe | ConvertFrom-Json
+            if ($diagnostic.claude_error_class -ne 'CLAUDE_CLI_OPTION_UNSUPPORTED') {
+              throw 'ERROR_CLASSIFICATION_FAILED'
+            }
+            if ($diagnostic.possible_unsupported_flag -ne '--permission-prompts') {
+              throw 'FLAG_DETECTION_FAILED'
+            }
+            if ($diagnostic.codex_calls_attempted -ne 0 -or $diagnostic.claude_calls_attempted -ne 1) {
+              throw 'RUN_ATTEMPT_LEDGER_FAILED'
+            }
+            if (($diagnostic | ConvertTo-Json -Depth 10) -match 'PRIVATE_TOKEN_EXAMPLE_MUST_NOT_LEAK') {
+              throw 'RAW_AGENT_LOG_PRIVACY_LEAK'
+            }
+            Write-Host 'NW_RUN_DIAGNOSTIC_SYNTHETIC_PASS'
+          } finally {
+            $env:LOCALAPPDATA = $originalLocalAppData
+          }
+
       - name: Windows native agent launcher offline dry-run
         shell: pwsh
         run: |
