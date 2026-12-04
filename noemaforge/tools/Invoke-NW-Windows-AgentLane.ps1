@@ -7,6 +7,7 @@ param(
     [switch]$Run,
     [switch]$SelfTestNativeStderr,
     [switch]$SelfTestClaudeEnvelope,
+    [switch]$SelfTestClaudeAuth,
     [ValidateRange(1,2)][int]$ReviewRounds = 2,
     [ValidateRange(1,15)][int]$ClaudeMaxTurns = 10,
     [ValidateRange(0.5,10)][double]$ClaudeMaxUsdPerRound = 3.0
@@ -53,6 +54,55 @@ function Invoke-LoggedNative {
     if ($null -eq $exitCode) { throw ('NATIVE_EXIT_CODE_MISSING: ' + $Command) }
     return [int]$exitCode
 }
+function Assert-ClaudeAuthStatusJson {
+    param([Parameter(Mandatory=$true)][string]$StatusJson)
+    # This is an offline check of the stored login's declared end, not a
+    # network/OAuth refresh probe. Passing never proves refresh will succeed.
+    try {
+        $state = ConvertFrom-Json -InputObject $StatusJson -ErrorAction Stop
+    }
+    catch {
+        throw 'CLAUDE_AUTH_STATUS_UNPARSEABLE'
+    }
+    if ($state.loggedIn -ne $true) { throw 'CLAUDE_AUTH_REQUIRED' }
+    if ([string]$state.authMethod -eq 'claude.ai' -and
+        -not [string]::IsNullOrWhiteSpace([string]$state.loginExpiresAt)) {
+        try {
+            $expires = [DateTimeOffset]::Parse(
+                [string]$state.loginExpiresAt,
+                [System.Globalization.CultureInfo]::InvariantCulture
+            )
+        } catch {
+            throw 'CLAUDE_AUTH_EXPIRY_UNPARSEABLE'
+        }
+        if ($expires -le [DateTimeOffset]::UtcNow) {
+            throw 'CLAUDE_OAUTH_LOGIN_EXPIRED_REAUTH_REQUIRED'
+        }
+    }
+}
+
+if ($SelfTestClaudeAuth) {
+    $expired = '{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":"2000-01-01T00:00:00Z"}'
+    $checkedExpired = $false
+    try {
+        Assert-ClaudeAuthStatusJson -StatusJson $expired
+    } catch {
+        if ($_.Exception.Message -eq 'CLAUDE_OAUTH_LOGIN_EXPIRED_REAUTH_REQUIRED') {
+            $checkedExpired = $true
+        } else {
+            throw
+        }
+    }
+    if (-not $checkedExpired) { throw 'CLAUDE_EXPIRED_LOGIN_SELFTEST_FAILED' }
+    $future = '{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":"2099-01-01T00:00:00Z"}'
+    Assert-ClaudeAuthStatusJson -StatusJson $future
+    $other = '{"loggedIn":true,"authMethod":"api_key","loginExpiresAt":null}'
+    Assert-ClaudeAuthStatusJson -StatusJson $other
+    $global:LASTEXITCODE = 0
+    Write-Output 'NW_CLAUDE_AUTH_EXPIRY_OFFLINE_SELFTEST_PASS'
+    return
+}
+
 if ($SelfTestNativeStderr) {
     $tmpLog = [System.IO.Path]::GetTempFileName()
     try {
@@ -123,6 +173,11 @@ try {
     if ((Invoke-LoggedNative -Command 'claude' -Arguments @('auth','status') -LogPath $authLog) -ne 0) {
         throw 'CLAUDE_AUTH_REQUIRED'
     }
+    # Claude Code 2.1.318+ includes optional loginExpiresAt. This detects a
+    # DEFINITELY expired stored claude.ai sign-in before creating a worktree.
+    # It does NOT validate refreshing tokens and never calls a model.
+    $authStatusJson = Get-Content -LiteralPath $authLog -Raw -Encoding UTF8
+    Assert-ClaudeAuthStatusJson -StatusJson $authStatusJson
     if ((Invoke-LoggedNative -Command 'codex' -Arguments @('login','status') -LogPath $authLog) -ne 0) {
         throw 'CODEX_AUTH_REQUIRED'
     }
