@@ -281,6 +281,17 @@ jobs:
           }
           Write-Host 'PS_NATIVE_AGENT_LAUNCHER_PARSE_PASS'
 
+      - name: PowerShell 5.1 stderr-is-not-failure regression
+        shell: powershell
+        run: |
+          $code = 'noemaforge/tools/Invoke-NW-Windows-AgentLane.ps1'
+          $result = & $code -SelfTestNativeStderr
+          $lines = @($result | ForEach-Object { "$_" })
+          if (-not ($lines | Where-Object { $_ -eq 'NW_NATIVE_STDERR_EXITCODE_SELFTEST_PASS' })) {
+            throw 'POWERSHELL51_STDERR_SELFTEST_FAILED'
+          }
+          Write-Host 'POWERSHELL51_NATIVE_STDERR_SELFTEST_PASS'
+
       - name: Windows native agent launcher offline dry-run
         shell: pwsh
         run: |
