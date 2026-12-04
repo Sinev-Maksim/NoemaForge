@@ -22,6 +22,12 @@
 
 **Action:** operator runs `claude auth login` on their native Windows terminal, completes browser sign-in, and validates `claude auth status --text`. Then one explicitly permitted, bounded external agent run may proceed from exact verified repo SHA. No background agent or model call was launched by ChatGPT to diagnose this failure; NF-native privileges and release remain BLOCKED.
 
+## 2026-12-04 second Windows Claude attempt: real partial edits at TURN_LIMIT
+
+**VERIFIED_OPERATOR_OUTPUT**: After interactive OAuth renewal, the operator ran the bounded external Windows developer lane from SHA `899b5dfc55f1911aa4a8094db9cff6f5e60fce54`. Local run `20261204T183722` created dedicated branch/worktree `nw-agent/windows-20261204T183722` and invoked Claude once at `--max-turns 10`; Claude returned `subtype=error_max_turns`, `is_error=true`, `num_turns=11`, `duration_api_ms=304195`, and CLI-estimated `total_cost_usd=1.383748`. **Two local files changed, worktree DIRTY_PRESERVE**, exact filenames and source contents were NOT provided to ChatGPT. Codex reviewer was **not invoked**. NF-native authorized model calls remain **0**; this is a paid external development agent call, not NF runtime operation.
+
+**LESSON / RECOVERY:** A TURN_LIMIT exit is a **partial engineering result** and must not trigger a new worktree or blind provider replay. First verify the saved run's exact HEAD, untracked and modified files, path allowlist and AST syntax (without executing generated code on unattested Windows sandbox), preserve hashes, then perform at most one explicitly authorized independent read-only Codex review of the existing diff. The recovery gate `noemaforge/tools/windows_native_partial_recovery.py` and `Invoke-NW-Windows-PartialRecovery.ps1` was staged in draft PR #361 for this case. It does NOT run generated tests or call Claude, and no new local Codex review is evidenced until the operator explicitly opts in. `--max-turns` is a real enforced cap, not a bug to remove; raising it or authorizing another paid Claude round is a separate decision.
+
 ## Current deployment and security boundaries
 
 - Night Watch/NWEV21 prepared run `NWEV21-20261123T130839Z-2100f6c96` remains `PREPARED_INTEGRATION_BLOCKED`, `model_calls_authorized=0` and `release=BLOCKED`. Windows IPC smoke/CI never constitutes native target E2E or privileged ToolProxy security evidence.
