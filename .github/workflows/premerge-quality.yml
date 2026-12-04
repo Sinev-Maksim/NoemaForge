@@ -240,3 +240,21 @@ jobs:
 
       - name: Summary
         run: echo "All premerge quality gates passed."
+
+  windows-native-ipc:
+    name: Windows-native AF_PIPE smoke (no tools/models)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.11"
+
+      - name: Run real Windows named-pipe transport regression
+        shell: pwsh
+        run: |
+          python -B -m unittest discover -s noemaforge/tests -p "test_windows_native_*.py" -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
