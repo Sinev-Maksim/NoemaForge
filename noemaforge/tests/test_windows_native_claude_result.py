@@ -64,6 +64,23 @@ class ClaudeResultTests(unittest.TestCase):
         self.assertFalse(report["verified_success"])
         self.assertNotIn("private", json.dumps(report))
 
+    def test_operator_expired_oauth_exact_error_classified_without_credentials(self):
+        report = self._render({
+            "type": "result", "subtype": "success", "is_error": True,
+            "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+            "duration_ms": 1335, "duration_api_ms": 0, "num_turns": 1,
+            "total_cost_usd": 0,
+            "usage": {"input_tokens": 0, "output_tokens": 0},
+        })
+        self.assertEqual(report["error_class"], "AUTH_OAUTH_SESSION_EXPIRED")
+        self.assertEqual(report["parse_mode"], "COMPLETE_JSON")
+        self.assertTrue(report["contradictory_success_envelope"])
+        self.assertFalse(report["verified_success"])
+        self.assertFalse(report["provider_call_proven"])
+        self.assertEqual(report["total_cost_usd_estimated"], 0)
+        self.assertEqual(report["duration_api_ms"], 0)
+        self.assertNotIn("Failed to authenticate:", json.dumps(report))
+
     def test_api_rate_limit_error_hidden_under_success_subtype(self):
         item = self._render({
             "type": "result", "subtype": "success", "is_error": True,
