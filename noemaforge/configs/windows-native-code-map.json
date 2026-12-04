@@ -1,0 +1,147 @@
+{
+  "apiVersion": "noemaforge.nw-windows-code-map/v1",
+  "kind": "AgentCodebaseMap",
+  "source_commit": "d5d36b7348e59b701e7bb37d317dcded28fc0afb",
+  "scope": "NWEV21 Windows-native external code development; curated critical paths, not exhaustive",
+  "evidence_status": "SOURCE_INSPECTED_OR_PROPOSED; never target-runtime acceptance",
+  "authority": "AGENTS.md and CLAUDE.md remain authoritative. NF privileges stay behind ToolProxy, caps, immutable epoch and resource leases.",
+  "runtime_target": "WIN32_NATIVE_ONLY",
+  "forbidden_runtime_targets": [
+    "WSL2",
+    "Ubuntu",
+    "Linux VM",
+    "Debian failing disk"
+  ],
+  "objective": "Automate bounded Claude implementer -> deterministic validation -> independent Codex review; not start NF native models.",
+  "predecessor_evidence": {
+    "windows_operator": "AF_PIPE 8/8 PASS at d5d36b7348e59b701e7bb37d317dcded28fc0afb",
+    "native_nf": "A0-A2 PASS at earlier exact SHA; A3-A7 BLOCKED",
+    "authorized_nf_model_calls": 0
+  },
+  "controls": {
+    "git": "one isolated clean worktree; no force push, no merge, no release",
+    "providers": "Claude implementer separate identity from Codex reviewer; no self-review vote",
+    "windows_ipc": "named-pipe transport is mechanics-only; authkey is NOT NTFS DACL/identity attestation",
+    "toolproxy": "preserve stream, capability token, Contract Epoch, policy, quarantine and audit",
+    "sandbox": "never treat host fallback or untrusted subprocess as confined; exec.run currently disabled",
+    "acceptance": "Windows operator exact HEAD E2E, independent review, code quality, authorization separately",
+    "actions_workflow": "existing autonomous-pipeline.yml codex/** push has batch-counter QA version-bump side effect; this lane uses nw/** branch, no automatic dispatch"
+  },
+  "dependency_order": [
+    "inventory",
+    "transport",
+    "access_control",
+    "epoch_and_lease",
+    "sandbox",
+    "native_e2e",
+    "review_and_go"
+  ],
+  "zones": [
+    {
+      "id": "inventory",
+      "roles": [
+        "Claude: mapper",
+        "Codex: reviewer"
+      ],
+      "risk": "low",
+      "files": [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "noemaforge/docs/reference/PROJECT_CONTEXT.md",
+        "noemaforge/docs/architecture/ARCHITECTURE.md",
+        "noemaforge/src/platform_paths.py"
+      ],
+      "done": "machine-readable tracked-code inventory and high-risk source graph; include coverage ledger",
+      "status": "IN_PROGRESS"
+    },
+    {
+      "id": "transport",
+      "roles": [
+        "Claude: implementer",
+        "Codex: reviewer"
+      ],
+      "risk": "high",
+      "files": [
+        "noemaforge/src/windows_native_toolproxy_transport.py",
+        "noemaforge/src/toolproxy.py",
+        "noemaforge/configs/toolproxy.yaml",
+        "noemaforge/tests/test_windows_native_toolproxy_transport.py"
+      ],
+      "done": "Windows AF_PIPE client/server facade, bounded framing, clean shutdown and negative tests; never claim privileged handler integration without ACL evidence",
+      "status": "MECHANICS_VERIFIED_ONLY"
+    },
+    {
+      "id": "access_control",
+      "roles": [
+        "Claude: implementer",
+        "Codex: security reviewer"
+      ],
+      "risk": "critical",
+      "files": [
+        "noemaforge/src/toolproxy.py",
+        "noemaforge/src/caps.py",
+        "noemaforge/configs/tool-registry.yaml"
+      ],
+      "done": "explicit restricted Windows pipe DACL + peer identity, stream/capability-token deny defaults and audit; no token leakage",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "epoch_and_lease",
+      "roles": [
+        "Claude: implementer",
+        "Codex: security reviewer"
+      ],
+      "risk": "critical",
+      "files": [
+        "noemaforge/src/epoch.py",
+        "noemaforge/src/worktree_manager.py",
+        "noemaforge/src/dev_team_runtime.py",
+        "noemaforge/src/evolution_execution_contracts_runtime.py"
+      ],
+      "done": "immutable epoch checks, exclusive mutating worktree lease, one heavy/model worker and crash/replay tests",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "sandbox",
+      "roles": [
+        "Claude: implementer",
+        "Codex: security reviewer"
+      ],
+      "risk": "critical",
+      "files": [
+        "noemaforge/src/sandbox.py",
+        "noemaforge/configs/sandbox-policy.yaml",
+        "noemaforge/configs/tool-registry.yaml"
+      ],
+      "done": "native Win32 restricted-token/AppContainer + Job Object confinement with typed fail-closed unavailable state; never enable exec.run without proven isolation",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "native_e2e",
+      "roles": [
+        "Claude: tester",
+        "Codex: reviewer"
+      ],
+      "risk": "critical",
+      "files": [
+        "noemaforge/src/nwev21_prestart_runtime.py",
+        "noemaforge/src/night_watch_routing_runtime.py",
+        "noemaforge/src/evolution_adapters/night_watch_readonly.py",
+        "noemaforge/src/evolution_adapters/nwev21_readonly.py",
+        "noemaforge/tests/test_nwev21_prestart_runtime.py",
+        "noemaforge/tests/test_night_watch_routing_runtime.py"
+      ],
+      "done": "full Windows E2E on exact SHA with independent review, zero unauthorized NF calls and preserved source ancestry",
+      "status": "BLOCKED"
+    }
+  ],
+  "metadata": {
+    "generated_by": "repo-source inspection + user operator output",
+    "limitations": [
+      "curated map: no claim of full coverage",
+      "Windows GUI and GPU services not assessed",
+      "no independent reviewer verdict obtained",
+      "no mutable NF run connected"
+    ]
+  }
+}
