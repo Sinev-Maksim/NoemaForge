@@ -32,6 +32,58 @@ PATTERNS = [
 _SAFE_VERDICTS = {"Verdict: PASS", "Verdict: FAIL"}
 
 
+MODEL_ID = re.compile(r"^(?:gpt-|codex-|o[0-9])[-A-Za-z0-9._/]{1,80}$")
+
+
+def _safe_model_id(value: str) -> str | None:
+    candidate = value.strip().strip("\"'")
+    return candidate if MODEL_ID.fullmatch(candidate) else None
+
+
+def _model_used_in_log(log: str) -> tuple[str | None, str]:
+    """Get the logged CLI model label, not infer entitlement from documentation.
+
+    Only inspect an anchored codex CLI header or a model_not_found error field;
+    never extract arbitrary model-looking strings from user prompts.
+    """
+    header = re.search(
+        r"(?im)^\s*model(?: name)?\s*:\s*['\"]?([A-Za-z0-9._/-]{3,83})['\"]?\s*$",
+        log
+    )
+    if header:
+        model = _safe_model_id(header.group(1))
+        if model:
+            return model, "CODEX_LOCAL_LOG_HEADER"
+    error_line = re.search(
+        r"(?im)^(?=[^\r\n]*\bmodel_not_found\b)[^\r\n]{0,1500}$", log
+    )
+    if error_line:
+        quoted = re.search(
+            r"(?i)\bmodel\b\s*['\":= ]+\s*['\"]?(gpt-[A-Za-z0-9._/-]{2,80}|codex-[A-Za-z0-9._/-]{2,80}|o[0-9][A-Za-z0-9._/-]{2,80})",
+            error_line.group(0)
+        )
+        if quoted:
+            model = _safe_model_id(quoted.group(1))
+            if model:
+                return model, "CODEX_MODEL_NOT_FOUND_ERROR"
+    return None, "UNKNOWN"
+
+
+def _read_user_config_model(home: Path) -> str | None:
+    """Only top-level TOML model label, without outputting other config lines."""
+    config = home / ".codex" / "config.toml"
+    if not config.is_file() or config.is_symlink() or config.stat().st_size > 500_000:
+        return None
+    content = config.read_text(encoding="utf-8-sig", errors="replace")
+    for line in content.splitlines():
+        if line.strip().startswith("["):
+            break
+        match = re.match(r"^\s*model\s*=\s*['\"]([^'\"]+)['\"]\s*(?:#.*)?$", line)
+        if match:
+            return _safe_model_id(match.group(1))
+    return None
+
+
 def _safe_count(text: str, patt: str) -> int:
     return min(len(re.findall(patt, text, re.IGNORECASE)), 10000)
 
@@ -64,7 +116,7 @@ def _read_bounded(path: Path, limit: int) -> tuple[str | None, str]:
     return path.read_text(encoding="utf-8-sig", errors="replace"), "AVAILABLE"
 
 
-def inspect_run(run_id: str, base: Path) -> dict[str, Any]:
+def inspect_run(run_id: str, base: Path, *, show_model_id: bool = False, home: Path | None = None) -> dict[str, Any]:
     if not RUN_ID.fullmatch(run_id):
         raise ValueError("INVALID_RUN_ID")
     if base.is_symlink() or not base.is_dir():
@@ -101,6 +153,12 @@ def inspect_run(run_id: str, base: Path) -> dict[str, Any]:
         prior = "ONE_ATTEMPT_RECORDED" if report.get("recovery_codex_attempts") == 1 else "LEDGER_NOT_SINGLE_ATTEMPT"
     elif report is not None:
         report_state = "RUN_ID_MISMATCH"
+    selected_model, model_evidence = (
+        _model_used_in_log(raw_log) if raw_log is not None and
+        classification["error_class"] == "MODEL_NOT_FOUND"
+        else (None, "UNKNOWN")
+    )
+    config_model = _read_user_config_model(home or Path.home()) if show_model_id else None
     return {
         "apiVersion": API,
         "run_id": run_id,
@@ -117,6 +175,16 @@ def inspect_run(run_id: str, base: Path) -> dict[str, Any]:
         "codex_log_lines": len(raw_log.splitlines()) if raw_log is not None else None,
         "codex_error_class": classification["error_class"],
         "codex_error_signals": classification["error_signals"],
+        "model_id_diagnostic_opt_in": show_model_id,
+        "failed_review_logged_model_id": selected_model if show_model_id else None,
+        "failed_review_model_evidence": model_evidence if show_model_id else "REDACTED_BY_DEFAULT",
+        "user_codex_config_model_id": config_model if show_model_id else None,
+        "model_access_confirmed": False,
+        "recommended_model_action": (
+            "SELECT_AVAILABLE_MODEL_WITH_CODEX_INTERACTIVE_SLASH_MODEL"
+            if classification["error_class"] == "MODEL_NOT_FOUND" else
+            "INVESTIGATE_OTHER_ERROR"
+        ),
         "review_file_state": review_state,
         "review_file_bytes": review_file.stat().st_size if review_state == "AVAILABLE" else None,
         "review_file_verdict": verdict,
@@ -134,6 +202,8 @@ def inspect_run(run_id: str, base: Path) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Diagnose preserved Codex review with sanitized metadata only")
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--show-model-id", action="store_true",
+                        help="Opt in to returning safe model ID from log/config (not raw text)")
     args = parser.parse_args()
     root = os.environ.get("LOCALAPPDATA")
     if not root:
@@ -141,7 +211,7 @@ def main() -> int:
         return 2
     evidence = Path(root) / "NoemaForge" / "agent-runs" / args.run_id
     try:
-        result = inspect_run(args.run_id, evidence)
+        result = inspect_run(args.run_id, evidence, show_model_id=args.show_model_id)
     except (OSError, ValueError):
         print(json.dumps({"apiVersion": API, "status": "BLOCKED", "reason": "EVIDENCE_UNAVAILABLE_OR_INVALID"}))
         return 2
