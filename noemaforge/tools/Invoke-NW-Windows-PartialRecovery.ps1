@@ -171,6 +171,25 @@ try {
     if ($codexExit -ne 0 -or !(Test-Path -LiteralPath $reviewFile -PathType Leaf)) {
         throw 'CODEX_PARTIAL_REVIEW_FAILED'
     }
+    # Verify a reviewer configured as read-only did not modify any code,
+    # including untracked files which Git diff HEAD may omit.
+    $afterRaw = & py -3 -B $inspector --run-id $RunId --report $reportPath
+    if ($LASTEXITCODE -ne 0) { throw 'POST_REVIEW_WORKTREE_UNVERIFIED' }
+    try {
+        $after = ($afterRaw | Out-String) | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        throw 'POST_REVIEW_METADATA_UNREADABLE'
+    }
+    $initialFingerprints = @($metadata.changed | ForEach-Object {
+        "$($_.path):$($_.sha256)"
+    }) -join ';'
+    $postFingerprints = @($after.changed | ForEach-Object {
+        "$($_.path):$($_.sha256)"
+    }) -join ';'
+    if ($after.source_sha -ne $ExpectedSourceSha -or
+        $initialFingerprints -ne $postFingerprints) {
+        throw 'REVIEW_UNEXPECTEDLY_CHANGED_GENERATED_CODE'
+    }
     $reviewText = Get-Content -LiteralPath $reviewFile -Raw -Encoding UTF8
     $lines = @($reviewText -split "\r?\n")
     $first = if ($lines.Count -gt 0) { $lines[0].Trim() } else { '' }
