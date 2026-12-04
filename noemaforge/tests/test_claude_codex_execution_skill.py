@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import re
 import unittest
 
@@ -54,6 +55,15 @@ class ClaudeCodexExecutionSkillTests(unittest.TestCase):
         self.assertIn("do not carry the old", self.skill.lower())
         self.assertIn("historical approval never authorizes merges", self.history.lower())
         self.assertIn("never** automatically", self.skill.lower())
+
+    def test_docs_hygiene_narrow_skill_allowlist(self):
+        path = ROOT / "noemaforge/configs/docs-hygiene-policy.json"
+        policy = json.loads(path.read_text(encoding="utf-8"))
+        allowed = policy["policy"]["approved_markdown_prefixes"]
+        self.assertIn(".agents/skills/claude-codex-execution/", allowed)
+        self.assertIn(".claude/skills/claude-codex-execution/", allowed)
+        self.assertNotIn(".agents/skills/", allowed)
+        self.assertNotIn(".claude/skills/", allowed)
 
     def test_no_fake_windows_attestation(self):
         self.assertIn("Windows CI does not prove native NF ToolProxy", self.skill)
