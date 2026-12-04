@@ -10,6 +10,7 @@ Merged source fragments: 7.
 
 This is the single canonical changelog / release-history Markdown file in the package.
 Release-note fragments, architectural changelog fragments, and legacy version notes have been folded into this file.
+- 2026-12-04: Recorded the owner-approved Embodied Intelligence & Physical Device Orchestration Change Pack (EMB-01–EMB-09) in the forward roadmap, canonical TODO and indexed architecture wiki. Strategic documentation only: all implementation/target acceptance remains pending; no model, device or release gate changed.
 - 2026-05-30: Tightened `docs-hygiene-prelaunch` with a forbidden-active-text gate, rewrote active 0.32.2 release docs/evidence to neutral target-host wording, and added QA coverage so legacy host-specific names and retired public-docs path strings fail in active files outside project trash.
 - 2026-05-21: Release-gate pass for 0.32.1: minor version increment to 0.32.1, documentation completeness audit (with a canonical matrix under docs/quality), deep research pack conversion into prose wiki pages, strict Markdown hygiene enforcement (quarantine-only for raw packs), and archive rebuild + post-extract recheck.
 - 2026-05-20: Closed the Git exchange pack roadmap item through `git-exchange-quarantine-core`: Git exchange pack: quarantine-first RolePack, RoleFlow, EvalPack and KnowledgeGraphPack import/export now maps to manifest-backed quarantine drafts with Scary/Surgeon/Admin review gates, explicit import/export action allowlists and lab-only ModelDeltaPack handling.

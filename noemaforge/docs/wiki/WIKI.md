@@ -31,6 +31,7 @@ this hub; merges to `main` auto-publish this tree to the GitHub Wiki.
 ## Evergreen reference
 
 <!-- wiki-index:evergreen:start -->
+- [Embodied Intelligence and Physical Device Orchestration](architecture/embodied-intelligence.md)
 - [AI OS Memory Architecture: Embeddings, Vector DBs, and Routing](architecture/memory-vector-architecture.md)
 - [Product Kernel, Shell, and Contribution Units](architecture/product-kernel-and-shell.md)
 - [Production AI lifecycle registry, trace and evaluation](architecture/production-ai-lifecycle-registry-trace-evaluation-0.32.1.md)
