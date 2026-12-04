@@ -126,6 +126,28 @@ rather than as one big-bang release.
 
 ## Cross-cutting tracks
 
+### Embodied Intelligence & Physical Device Orchestration
+
+Owner-approved 2026-12-04; strategic post-0.33.0 track, no fixed release
+assignment. Extend existing Sense, media, SmartHome and edge contracts rather
+than introducing a separate intelligence or authority.
+
+- **P1 — foundations and simulation:** EMB-01 perception events, EMB-02
+  interruptible local speech, EMB-03 distributed terminals, EMB-06 independent
+  physical safety, EMB-08 simulator/regression testbench.
+- **P2 — device and world integration:** EMB-04 universal device adapter,
+  EMB-05 optional ROS 2 bridge through ToolProxy, EMB-07 spatial/temporal context.
+- **P3 — interaction:** EMB-09 persona, expression and opt-in proactivity.
+
+Start with a virtual device; no robot purchase or live actuation required.
+Physical motion is separately target-gated after safety and simulator evidence;
+live media still requires explicit backend selection and consent. No direct
+model-to-actuator path, hidden capture, new heavy-worker exception or cloud
+dependency is introduced. Task acceptance criteria live in
+[canonical TODO](../noemaforge/docs/TODO.md#embodied-intelligence--physical-device-orchestration);
+design and candidate technologies in
+[the wiki](../noemaforge/docs/wiki/architecture/embodied-intelligence.md).
+
 ### Artifact-driven acceptance (AAT) suite
 
 Spec: [`noemaforge/docs/quality/AAT_SUITE.md`](../noemaforge/docs/quality/AAT_SUITE.md).

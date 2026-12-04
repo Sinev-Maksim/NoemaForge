@@ -393,6 +393,37 @@ rest duplicated this roadmap, the Hermes skill track, or existing primitives
 - [ ] **Upgrade rollback support.** _(M · sonnet — extend `noema upgrade --verify-only` + rollback artifacts)_
 - [ ] **Automated UAT suite.** _(L · opus — largely the AAT track + the U-004 all-pipeline test/demo mode; cross-ref the AAT cross-cutting task)_
 
+## Embodied Intelligence & Physical Device Orchestration
+
+_Owner-approved Change Pack, 2026-12-04. XL · fable-orchestrated umbrella;
+strategic post-0.33.0, no fixed release assignment. All nine items open.
+P1/P2/P3 are relative to this track; no release blocker or model/hardware
+execution authorization is implied. Reuse Sense, media, SmartHome and Edge
+contracts; see [design reference](wiki/architecture/embodied-intelligence.md).
+First PoC is simulation-only with optional separately approved local inference.
+Do not start physical motion before EMB-06/08 and device-specific acceptance;
+existing media backend selection, ToolProxy, epoch, privacy, resource and
+target gates remain unchanged._
+
+- [ ] **EMB-01 · P1 — Unified perception event contract** _(L · opus)_. Extend the existing Sense Layer and media adapters with typed audio, video and sensor observations: source/device identity, event ID, capture timestamp, freshness, confidence/unknown, consent scope and provenance. Payload references are bounded; observations never carry execution authority.
+  **Acceptance:** Schema validation and replay of synthetic multimodal fixtures; reject malformed, stale, duplicate and unauthorized observations; demonstrate no implicit capture or persistence.
+- [ ] **EMB-02 · P1 — Interruptible local STT → LLM → TTS streaming** _(L · opus)_. Reuse the selected STT/VLM/TTS backends and model router. Define bounded buffers, cancellation/barge-in, turn identity, degraded modes and CPU/GPU resource scheduling; respect the existing one-heavy-worker policy.
+  **Acceptance:** Offline scripted conversations with cancellation and no late speech after cancellation; record p50/p95 end-to-end and stage latency, resource use and errors; explicit target backend selection and consent before live tests.
+- [ ] **EMB-03 · P1 — Distributed physical terminals** _(L · opus)_. Separate peripheral capture/output from central NF context and inference; reuse local networking/edge contracts. Specify authenticated enrollment, scoped device identity, encrypted transport, heartbeat, disconnect/reconnect, revocation and no automatic replay of expired intents.
+  **Acceptance:** Two simulated terminals cannot access each other's scoped data; revoke one, disconnect/reconnect and prove stale actions are not replayed; no WAN dependency.
+- [ ] **EMB-04 · P2 — Universal physical device adapter** _(L · opus)_. Extend SmartHome Local Control and edge adapter contracts with capability discovery, typed action proposals, state feedback, bounded action parameters, timeout, idempotency and failure semantics. ToolProxy remains the only role-to-tool authority.
+  **Acceptance:** Simulator adapters for two different device classes expose the same contract; invalid, unauthorized, out-of-range and duplicate commands fail safely; no direct model-to-actuator path.
+- [ ] **EMB-05 · P2 — ROS 2 bridge through ToolProxy** _(L · opus)_. Evaluate ROS 2 as an optional adapter, not an independent authority or mandatory dependency. Map explicitly allowlisted high-level actions and observations to scoped NF contracts; require EMB-04, EMB-06 and EMB-08 before live motion.
+  **Acceptance:** Offline ROS 2 simulation or deterministic mocks verify scoped action mapping, timeout/cancel and rejection of arbitrary topic/action access; live hardware remains target-gated.
+- [ ] **EMB-06 · P1 — Independent physical safety controller** _(L · opus)_. Define hazard-specific fail-safe states, local emergency stop and human override independent of NF/LLM/network; enforce device-side limits, command expiry, watchdog, safe disconnect and deliberate re-arm. Do not equate ToolProxy authorization with physical safety.
+  **Acceptance:** Fault-injection demonstrates safe stop on loss of link, controller fault, stale command or invalid bounds, plus manual stop/override and no automatic restart. Real-motion tests require separately approved hardware-specific safety acceptance.
+- [ ] **EMB-07 · P2 — Spatial and temporal world context** _(L · opus)_. Represent observations and inferred objects/locations as provenance-linked, time-bounded claims in the existing context/hypergraph model. Track uncertainty, coordinate frames, source and expiry; separate inference from verified world state.
+  **Acceptance:** Replay conflicting, stale and incomplete observations; uncertainty/unknown stays explicit; no physical action based solely on expired or unverified inferred state.
+- [ ] **EMB-08 · P1 — Physical device simulator and regression testbench** _(L · opus)_. Start with virtual microphone/camera fixtures, virtual device and fault injection integrated into existing evaluation/telemetry contracts. No hardware purchase, live media or physical action required for the initial PoC.
+  **Acceptance:** Deterministic replay, blocked egress, invalid capability, sensor failure, stale intent, disconnect, emergency stop and cancellation scenarios; report latency, resource use, outcomes and evidence separately from target acceptance.
+- [ ] **EMB-09 · P3 — Persona, expression and proactive interaction** _(M · sonnet)_. Reuse persona/role contracts for voice, nonverbal expression and bounded event-driven dialogue. Proactivity is opt-in, rate-limited, consent-aware and interruptible; expression never grants additional action permissions.
+  **Acceptance:** Persona changes preserve capability boundaries; quiet mode, consent revocation, interrupt and bounded notification tests pass; no hidden listening or unapproved proactive physical actions.
+ 
 ## Loop-Aware Role Runtime + Evolver (strategic increment, added 2026-06-18)
 
 _LoopLM/Ouro latent-loop model support + an external Admin exit-gate loop + 25 runtime-actor
