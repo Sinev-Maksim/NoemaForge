@@ -38,10 +38,10 @@ def _safe_count(text: str, patt: str) -> int:
 
 def classify(log: str, *, present: bool, too_large: bool = False) -> dict[str, Any]:
     """Return only stable enum/count/booleans; never raw log or model names."""
-    if not present:
-        return {"error_class": "LOG_MISSING", "classified": False, "error_signals": []}
     if too_large:
         return {"error_class": "LOG_TOO_LARGE", "classified": False, "error_signals": []}
+    if not present:
+        return {"error_class": "LOG_MISSING", "classified": False, "error_signals": []}
     flags = [label for label, regexp in PATTERNS if re.search(regexp, log, re.I | re.S)]
     return {
         "error_class": flags[0] if flags else "UNCLASSIFIED_LOCAL_CLI_FAILURE",
