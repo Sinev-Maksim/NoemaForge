@@ -258,3 +258,21 @@ jobs:
         run: |
           python -B -m unittest discover -s noemaforge/tests -p "test_windows_native_*.py" -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Parse Windows native agent launcher without invoking providers
+        shell: pwsh
+        run: |
+          $code = 'noemaforge/tools/Invoke-NW-Windows-AgentLane.ps1'
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath $code).Path,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Host 'PS_NATIVE_AGENT_LAUNCHER_PARSE_PASS'
+
