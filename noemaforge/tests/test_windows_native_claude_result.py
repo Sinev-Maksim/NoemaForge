@@ -15,6 +15,55 @@ class ClaudeResultTests(unittest.TestCase):
     def _render(self, data: dict, prefix: str = "") -> dict:
         return m.classify(prefix + json.dumps(data))
 
+    def test_unordered_json_keys_are_accepted_as_exact_result(self):
+        # The owner observed subtype and is_error, but an older parser assumed
+        # type=result was literally the first key in the serialized object.
+        text = '{"subtype":"success","is_error":true,"result":"API Error: Rate limit reached","type":"result"}'
+        report = m.classify(text)
+        self.assertEqual(report["parse_mode"], "COMPLETE_JSON")
+        self.assertTrue(report["result_present"])
+        self.assertEqual(report["error_class"], "API_RATE_LIMIT")
+        self.assertFalse(report["verified_success"])
+
+    def test_reordered_valid_success_envelope(self):
+        report = m.classify('{"is_error":false,"subtype":"success","type":"result"}')
+        self.assertTrue(report["verified_success"])
+        self.assertEqual(report["parse_mode"], "COMPLETE_JSON")
+
+    def test_wrapped_powershell_json_classifies_error_but_never_attests_success(self):
+        payload = json.dumps({
+            "result": "API Error: Rate limit reached with a long private text " + "x" * 250,
+            "is_error": True, "subtype": "success", "type": "result",
+        })
+        wrapped = "\r\n".join(payload[i:i+80] for i in range(0, len(payload), 80))
+        report = m.classify(wrapped)
+        self.assertEqual(report["parse_mode"], "REFLOWED_JSON_UNTRUSTED")
+        self.assertEqual(report["error_class"], "API_RATE_LIMIT")
+        self.assertFalse(report["verified_success"])
+        self.assertTrue(report["contradictory_success_envelope"])
+        self.assertNotIn("long private text", json.dumps(report))
+
+    def test_reflow_cannot_turn_uncertain_success_into_real_success(self):
+        payload = json.dumps({
+            "result": "Finished work " + "y" * 250,
+            "is_error": False, "subtype": "success", "type": "result",
+        })
+        wrapped = "\n".join(payload[i:i+80] for i in range(0, len(payload), 80))
+        report = m.classify(wrapped)
+        self.assertTrue(report["result_present"])
+        self.assertEqual(report["parse_mode"], "REFLOWED_JSON_UNTRUSTED")
+        self.assertFalse(report["verified_success"])
+
+    def test_noisy_windows_log_recovers_but_does_not_promote_success(self):
+        raw = 'claude.exe : NativeCommandError\r\n' + (
+            '{"is_error":false,"subtype":"success","type":"result","result":"private"}'
+        )
+        report = m.classify(raw)
+        self.assertTrue(report["result_present"])
+        self.assertEqual(report["parse_mode"], "EMBEDDED_JSON_UNTRUSTED")
+        self.assertFalse(report["verified_success"])
+        self.assertNotIn("private", json.dumps(report))
+
     def test_api_rate_limit_error_hidden_under_success_subtype(self):
         item = self._render({
             "type": "result", "subtype": "success", "is_error": True,
