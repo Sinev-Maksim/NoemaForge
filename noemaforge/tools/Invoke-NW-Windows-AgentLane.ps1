@@ -65,11 +65,16 @@ function Assert-ClaudeAuthStatusJson {
         throw 'CLAUDE_AUTH_STATUS_UNPARSEABLE'
     }
     if ($state.loggedIn -ne $true) { throw 'CLAUDE_AUTH_REQUIRED' }
-    if ([string]$state.authMethod -eq 'claude.ai' -and
-        -not [string]::IsNullOrWhiteSpace([string]$state.loginExpiresAt)) {
+    # Optional fields must be accessed via the property collection because
+    # PowerShell StrictMode otherwise throws on older Claude CLI JSON schemas.
+    $authMethodProp = $state.PSObject.Properties['authMethod']
+    $loginExpiryProp = $state.PSObject.Properties['loginExpiresAt']
+    if ($null -ne $authMethodProp -and $authMethodProp.Value -eq 'claude.ai' -and
+        $null -ne $loginExpiryProp -and
+        -not [string]::IsNullOrWhiteSpace([string]$loginExpiryProp.Value)) {
         try {
             $expires = [DateTimeOffset]::Parse(
-                [string]$state.loginExpiresAt,
+                [string]$loginExpiryProp.Value,
                 [System.Globalization.CultureInfo]::InvariantCulture
             )
         } catch {
@@ -98,6 +103,8 @@ if ($SelfTestClaudeAuth) {
     Assert-ClaudeAuthStatusJson -StatusJson $future
     $other = '{"loggedIn":true,"authMethod":"api_key","loginExpiresAt":null}'
     Assert-ClaudeAuthStatusJson -StatusJson $other
+    $oldSchema = '{"loggedIn":true}'
+    Assert-ClaudeAuthStatusJson -StatusJson $oldSchema
     $global:LASTEXITCODE = 0
     Write-Output 'NW_CLAUDE_AUTH_EXPIRY_OFFLINE_SELFTEST_PASS'
     return
