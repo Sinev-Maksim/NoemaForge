@@ -20,6 +20,7 @@ MAX_BYTES = 5_000_000
 SAFE_WORD = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _RESULT_PREFIX = re.compile(r'\{\s*"type"\s*:\s*"result"', re.I)
 _TAGS = (
+    ("AUTH_OAUTH_SESSION_EXPIRED", r"failed to authenticate:\s*oauth session expired and could not be refreshed|login expired\b|this login reached its time limit"),
     ("API_RATE_LIMIT", r"\brate[ -]?limit(?:ed|ing)?\b|too many requests|\b429\b"),
     ("AUTHENTICATION_ERROR", r"not logged in|please (?:run )?/login|authentication[_ -]?fail|unauthori[sz]ed|invalid[_ -]?api[_ -]?key|token expired|\b401\b"),
     ("BILLING_OR_CREDIT_ERROR", r"credit balance is too low|credit[s]? exhausted|insufficient credit|payment required|billing error|insufficient funds|\b402\b"),
