@@ -338,6 +338,20 @@ jobs:
             if (($diagnostic | ConvertTo-Json -Depth 10) -match 'PRIVATE_TOKEN_EXAMPLE_MUST_NOT_LEAK') {
               throw 'RAW_AGENT_LOG_PRIVACY_LEAK'
             }
+            if (-not (@($diagnostic.documented_flags_not_checked_via_help) -contains '--max-turns')) {
+              throw 'UNDOCUMENTED_HELP_FALSE_POSITIVE_REINTRODUCED'
+            }
+            '{ "type":"result", "subtype":"error_during_execution", "is_error":true, "result":"PRIVATE_MODEL_OUTPUT_MUST_NOT_LEAK" }' |
+              Set-Content -LiteralPath (Join-Path $logDir 'claude-1.json') -Encoding UTF8
+            $structured = & $code -RunId $runId -SkipCliProbe | ConvertFrom-Json
+            if ($structured.claude_result_subtype -ne 'error_during_execution' -or
+                $structured.claude_is_error -ne $true -or
+                $structured.claude_error_class -ne 'CLAUDE_RESULT_ERROR_DURING_EXECUTION') {
+              throw 'STRUCTURED_CLAUDE_RESULT_CLASSIFICATION_FAILED'
+            }
+            if (($structured | ConvertTo-Json -Depth 10) -match 'PRIVATE_MODEL_OUTPUT_MUST_NOT_LEAK') {
+              throw 'STRUCTURED_MODEL_OUTPUT_PRIVACY_LEAK'
+            }
             Write-Host 'NW_RUN_DIAGNOSTIC_SYNTHETIC_PASS'
           } finally {
             $env:LOCALAPPDATA = $originalLocalAppData
