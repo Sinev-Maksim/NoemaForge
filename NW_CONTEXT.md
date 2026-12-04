@@ -1,7 +1,7 @@
 # NW_CONTEXT — Night Watch × NoemaForge
 
 > **Назначение:** накопительный, проверяемый контекст части NoemaForge, связанной с Night Watch (NW), его автономным циклом разработки (NWEV), интеграцией с NF и текущими ограничениями. Читать перед продолжением работ по NW.  
-> **Последняя содержательная сверка:** 2026-11-23. **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
+> **Последняя содержательная сверка:** 2026-12-04 (Windows external Claude/Codex lane; baseline NWEV21 сохраняется от 2026-11-23). **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
 > **Область:** NoemaForge / Night Watch. **Видимость:** репозиторий GitHub публичный; не помещать в этот документ приватные логи, секреты, персональные данные, содержимое локальных закрытых каталогов и непроверенные утверждения.
 >
 > Этот файл создан по прямому требованию владельца проекта: **после обработки каждого пользовательского запроса проверять, требуется ли обновить контекст Night Watch**. Если есть значимое изменение, обновлять файл с датой, основанием и оценкой достоверности. Если изменений нет — не делать пустой commit. В отсутствие доступа к GitHub подготовить patch/полный текст и явно обозначить, что репозиторий ещё не обновлён. Новые утверждения не должны превращать PENDING/BLOCKED в PASS без новых evidence.
@@ -38,7 +38,7 @@
 
 > Для всех чатов проекта «ОС_ИИ»: `NW_CONTEXT.md` — межчатовый хранитель контекста Night Watch/NWEV. Перед работой по Night Watch сначала найди и прочитай актуальную GitHub-версию `Sinev-Maksim/NoemaForge` → `NW_CONTEXT.md` (до merge PR #355: ветка `codex/task-nw-context-20261123`); при недоступности используй прикреплённую к Project копию, отмечая её дату и возможную устарелость. После каждого запроса проверяй, изменился ли NW-контекст. Если изменился, обновляй тот же файл с точными SHA/run/evidence на отдельной ветке/PR; после записи проверяй read-back. Если доступ к записи отсутствует, выдавай patch и честно отмечай `NOT_PERSISTED`. Не повторяй завершённые циклы, не обходи review, ToolProxy, epoch, sandbox и release gates; `BLOCKED` не превращай в PASS без доказательств. Для нерелевантных запросов не делай пустых commits.
 
-## 1. Краткий текущий статус (2026-11-23)
+## 1. Краткий текущий статус (2026-12-04; NWEV21 baseline от 2026-11-23)
 
 | Слой | Состояние и evidence |
 |---|---|
@@ -51,6 +51,10 @@
 | Реальный NF-native runtime | `native_runtime_connected=false`. Нет подтверждённых ToolProxy/epoch/lease, независимого review, CodeRabbit и sandbox. |
 | Release и публикация | `release=BLOCKED`, `publication=false`. Debian target acceptance = `BLOCKED_TARGET_UNAVAILABLE`. |
 | Текущая ближайшая задача | `NWEV-INFRA-01`: read-only native contract/review probe на подготовленном run; после него — настоящая интеграция, а не повторный `prepare`. |
+| Windows external lane (отдельно от NWEV21) | Draft [#357](https://github.com/Sinev-Maksim/NoemaForge/pull/357) → Draft [#361](https://github.com/Sinev-Maksim/NoemaForge/pull/361); `nw/windows-native-agent-lane-20261204` @ `8331186ec118b44503cee1d030efb288e920cf44`. Windows `AF_PIPE` smoke подтверждён оператором 8/8 на `d5d36b7`; это не NF-native authorization. |
+| Частичный Claude run 2026-12-04 | `20261204T183722` на source `899b5dfc55f1911aa4a8094db9cff6f5e60fce54`: `error_max_turns`, 11 turns, API duration 304195 ms, CLI-estimated USD 1.383748, 2 локально изменённых файла; `DIRTY_PRESERVE`. Не повторять Claude без отдельного разрешения. |
+| Независимый Codex review этого run | Одна попытка сохранена; read-only диагностический вывод оператора на `8331186`: `MODEL_NOT_FOUND`, logged/config model id `gpt-5.5`, лог 2524 байта/47 строк; verdict-файл отсутствует, exit code прежним контроллером не сохранён, `REVIEW_BLOCKED`. Модельная доступность не подтверждена; новых вызовов не разрешено. |
+| Навык и CI | Draft [#363](https://github.com/Sinev-Maksim/NoemaForge/pull/363) — `claude-codex-execution` и доказательная история; Premerge `47436033509` на `8331186` **FAIL overall** (известный Admin GUI route-inventory `/api/aat/run-all-pipelines`, #362), хотя Windows и UAT jobs SUCCESS. |
 
 **Не путать три типа успеха:** (1) пакет прошёл offline self-test; (2) лабораторная итерация получила advisory review; (3) код прошёл NF-native gates и target acceptance. Ни (1), ни (2) не означают (3).
 
@@ -167,6 +171,20 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 
 **Не выполнять повторно** `clone` или `prepare` в уже созданных каталогах. Лабораторная база одобрена только для prep, а не для live NF-native execution.
 
+### 2026-12-04 — Windows-native Claude/Codex: дополнительный подтверждённый операторский контур
+
+Это **отдельная внешняя developer CLI lane**, не продолжение оплаченного NWEV21 native runtime; `model_calls_authorized=0` в NWEV21 остаётся неизменным. Полная история прежних попыток и исправлений с provenance содержится в `noemaforge/docs/reference/CLAUDE_CODEX_EXECUTION_EVIDENCE.md` из Draft PR [#363](https://github.com/Sinev-Maksim/NoemaForge/pull/363). Навык опубликован как две зеркальные копии `.agents/skills/claude-codex-execution/SKILL.md` и `.claude/skills/claude-codex-execution/SKILL.md` (в draft, не merged). Более ранние июнь/июль/ноябрьские записи из чатов — `HISTORICAL_CHAT_*`, а не новая runtime-аттестация.
+
+- **Windows IPC:** исходный `AF_UNIX` в Python пользователя недоступен; `AF_PIPE` smoke 8/8 был подтверждён пользователем при `d5d36b7348e59b701e7bb37d317dcded28fc0afb` (#357). Это не доказывает ACL/peer identity, epoch/lease/sandbox или privileged ToolProxy.
+- **Harness:** исправлены PowerShell 5.1 informational stderr/exit handling, некорректный Claude JSON `subtype=success`+`is_error=true`, перенос длинных JSON-строк, ошибочная проверка `--max-turns` через help, повторявшееся тело скрипта. Первый Claude run `20261204T124314` имел подтверждённое `OAuth session expired and could not be refreshed`, ноль изменённых файлов и не был повторён.
+- **Claude partial:** операторский run `20261204T183722` на source SHA `899b5dfc55f1911aa4a8094db9cff6f5e60fce54` дошёл до `error_max_turns` (11 turns, API 304195 ms, USD 1.383748 по CLI) с 2 файлами и `DIRTY_PRESERVE`. Рабочий tree — локальный; в публичный GitHub эти два файла ещё не перенесены/не аттестованы.
+- **Codex review:** существующий `Invoke-NW-Windows-PartialRecovery.ps1 -Review` зарегистрировал одну попытку и `CODEX_PARTIAL_REVIEW_FAILED`, но не verdict. Пользователь затем выполнил **только** read-only `windows_native_codex_failure.py --run-id 20261204T183722 --show-model-id` после успешных fetch/SHA check/detached checkout на `8331186ec118b44503cee1d030efb288e920cf44`. Вывод: `MODEL_NOT_FOUND`, `failed_review_logged_model_id=gpt-5.5` (`CODEX_LOCAL_LOG_HEADER`), `user_codex_config_model_id=gpt-5.5`, 2524 байта/47 строк, `ONE_ATTEMPT_RECORDED`, `review_file_state=MISSING`, `review_file_verdict=NOT_ATTESTED`, `REVIEW_BLOCKED`; `codex_process_exit_code=null`, `original_cli_exit_code_available=false`, `model_access_confirmed=false`, `source_changed_by_diagnostic=false`, `review_authorized_by_diagnostic=false`.
+- **Текущий фикс:** #361 @ `8331186` — `-CodexModel` обязателен для *будущего* `-Review` и передаётся как `--model`; синтаксис модели не подтверждает права аккаунта. Имеющаяся review-attempt guard не позволяет слепо повторить одну и ту же попытку, даже после исправления выбора модели. Следующее действие: в интерактивном Codex `/model` посмотреть реально доступные account модели **без paid review**, затем отдельно согласовать новую уникально учитываемую reviewer попытку/предварительно review-only механизм; старую историю и хеши сохранить.
+- **CI:** exact `8331186`, run `47436033509` FAIL overall: Windows-native job `145401302259` SUCCESS, UAT `145401301893` SUCCESS, quality job `145401754428` FAIL по `/api/aat/run-all-pipelines` (issue #362). Не снимать release/review gates.
+- **Ветвление:** Draft #361 stacked на #357; Draft #363 stacked на #361, его HEAD на момент сверки расходится с latest #361 (18 commits ahead / 25 behind). Не делать auto-rebase/merge. Ветка `codex/**` может инициировать self-hosted Codex workflow по GitHub Actions; обновления контекста не должны неявно вызвать провайдер.
+
+**Статус:** `VERIFIED_OPERATOR_OUTPUT` для локального diagnostic; `SOURCE_PRESENT` для GitHub-кода; `VERIFIED_CI` для названных jobs; `REVIEW_BLOCKED`; `release=BLOCKED`. Не делать повторный Claude/Codex call, не выполнять Windows generated tests в непривилегированно незащищённой среде и не выдавать эту lane за NF-native acceptance.
+
 ## 7. Текущие задачи, блокеры и следующий безопасный шаг
 
 ### NWEV-INFRA-01 (идёт)
@@ -251,6 +269,7 @@ Read-only contract/review probe `NWEV21_INFRA01_Probe.py` (v0.1) подгото�
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-12-04 | Восстановлены предыдущие Claude/Codex консольные попытки, фикс `8331186`, Windows partial run `20261204T183722` и точный сохранённый Codex `MODEL_NOT_FOUND` без review verdict. Review/CI/release остаются BLOCKED. | Новый verified operator JSON `--show-model-id`, исходные GitHub SHA/PR #357/#361/#363, CI `47436033509`; без новых моделей, без публикации кода, без автоматического merge. |
 | 2026-11-23 | NWCTX-SMOKE-20261123-01: WRITE/UPDATE persistence smoke test; защита от устаревшей версии PASS. | Первый write commit `81c0bb255bf7a6459a312ff668e3bcb08fb81217` подтверждён read-back (blob `30394c09a73cb831d0c70a181c4c82d5d7b4c678`). Повторная запись с устаревшим blob `9cd962a6a18109769d88fb68ad81a1140785784e` отклонена GitHub HTTP 409, состояние осталось неизменным. Второе обновление — этот commit; резервный Project-снимок требует обновления отдельно. |
 | 2026-11-23 | Уточнено назначение: межчатовый хранитель контекста ChatGPT Project «ОС_ИИ», а не только GitHub-файл. Добавлен протокол start-of-chat/end-of-turn, Source of Truth, Project Instructions и контроль drift снимков. | Прямое решение пользователя; на момент первоначальной проверки Project-файл не был обнаружен; позднее подтверждена его доступность. |
 | 2026-11-23 | Инициализирован единый `NW_CONTEXT.md`. Сведены Native NW, NF contracts, DEV-001..011, v2 NO-GO, NWEV21 run и INFRA-01. | Пользователь явно потребовал вести файл; исходники и выводы перечислены выше. |
