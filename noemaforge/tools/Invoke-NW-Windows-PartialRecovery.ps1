@@ -121,6 +121,8 @@ $reviewMetadata = [ordered]@{
     recovery_codex_attempts = 1
     status = 'CODEX_REVIEW_ATTEMPTED'
     error = $null
+    codex_process_exit_code = $null
+    review_output_file_present = $false
     verdict = 'UNKNOWN'
     generated_tests_executed = $false
     generated_test_sandbox_attested = $false
@@ -170,8 +172,13 @@ try {
     } finally {
         Pop-Location
     }
-    if ($codexExit -ne 0 -or !(Test-Path -LiteralPath $reviewFile -PathType Leaf)) {
-        throw 'CODEX_PARTIAL_REVIEW_FAILED'
+    $reviewMetadata['codex_process_exit_code'] = $codexExit
+    $reviewMetadata['review_output_file_present'] = [bool](Test-Path -LiteralPath $reviewFile -PathType Leaf)
+    if ($codexExit -ne 0) {
+        throw 'CODEX_PROCESS_NONZERO_EXIT'
+    }
+    if ($reviewMetadata['review_output_file_present'] -ne $true) {
+        throw 'CODEX_REVIEW_OUTPUT_MISSING'
     }
     # Verify a reviewer configured as read-only did not modify any code,
     # including untracked files which Git diff HEAD may omit.
@@ -211,7 +218,21 @@ try {
 } catch {
     $reviewMetadata['status'] = 'REVIEW_BLOCKED'
     $reviewMetadata['error'] = $_.Exception.Message
+    $reviewMetadata | ConvertTo-Json -Depth 8 |
+        Set-Content -LiteralPath $recoveryReport -Encoding UTF8
     Write-Host ('CODEX_PARTIAL_REVIEW_BLOCKED: ' + $_.Exception.Message)
+    # Local read-only categorization; no raw stdout/stderr or model content.
+    $diagnosticScript = Join-Path $PSScriptRoot 'windows_native_codex_failure.py'
+    if (Test-Path -LiteralPath $diagnosticScript -PathType Leaf) {
+        try {
+            $safeDiagnosis = & py -3 -B $diagnosticScript --run-id $RunId
+            if ($LASTEXITCODE -eq 0) {
+                Write-Output $safeDiagnosis
+            }
+        } catch {
+            Write-Host 'CODEX_SAVED_LOG_DIAGNOSIS_UNAVAILABLE'
+        }
+    }
     throw
 } finally {
     $reviewMetadata | ConvertTo-Json -Depth 8 |
