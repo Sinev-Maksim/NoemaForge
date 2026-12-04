@@ -65,6 +65,9 @@ if ($SelfTestNativeStderr) {
         if ($negativeExit -ne 9) {
             throw ('WINDOWS_NATIVE_NONZERO_EXITCODE_SELFTEST_FAILED: exit=' + $negativeExit)
         }
+        # Negative case intentionally left LASTEXITCODE=9; clear it only after
+        # asserting that the wrapper correctly reported 9, so the script test exits 0.
+        $global:LASTEXITCODE = 0
         Write-Output 'NW_NATIVE_STDERR_EXITCODE_SELFTEST_PASS'
         return
     }
