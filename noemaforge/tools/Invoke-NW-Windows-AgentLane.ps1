@@ -55,6 +55,7 @@ $report = [ordered]@{
     evidence_dir = $evidence
     status = 'STARTED'
     error = $null
+    error = $null
     claude_calls_attempted = 0
     codex_calls_attempted = 0
     native_nf_model_calls_authorized = 0
@@ -121,6 +122,11 @@ try {
         & claude -p $prompt --restricted --tools 'Read,Glob,Grep,Edit,Write' --disallowedTools 'mcp__*' --permission-mode acceptEdits --permission-prompts none --max-turns $ClaudeMaxTurns --max-budget-usd $ClaudeMaxUsdPerRound --output-format json *> $claudeLog
         if ($LASTEXITCODE -ne 0) { throw ('CLAUDE_FAILED_ROUND_' + $round) }
         CheckAgentChanges
+        $expectedSource = Join-Path $worktree 'noemaforge\src\windows_toolproxy_ipc.py'
+        $expectedTest = Join-Path $worktree 'noemaforge\tests\test_windows_native_toolproxy_ipc.py'
+        if (!(Test-Path -LiteralPath $expectedSource) -or !(Test-Path -LiteralPath $expectedTest)) {
+            throw 'EXPECTED_ADAPTER_OR_TEST_MISSING'
+        }
         $newFiles = @(git -C $worktree ls-files --others --exclude-standard)
         if ($LASTEXITCODE -ne 0) { throw 'UNTRACKED_FILES_UNAVAILABLE' }
         foreach ($newFile in $newFiles) {
@@ -153,7 +159,7 @@ try {
 }
 catch {
     $report.status = 'BLOCKED'
-    $report.error = $_.Exception.Message
+    $report['error'] = $_.Exception.Message
     SaveReport
     Write-Host ('NW_WINDOWS_AGENT_LANE_BLOCKED: ' + $_.Exception.Message)
     throw
