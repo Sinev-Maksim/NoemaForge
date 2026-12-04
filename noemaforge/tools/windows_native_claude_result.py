@@ -68,14 +68,22 @@ def _get_result(text: str) -> tuple[dict[str, Any] | None, str]:
     # Claude --output-format stream-json and noisy CLI logs can contain
     # multiple complete top-level JSON objects, one per line.
     matches: list[dict[str, Any]] = []
-    for line in text.splitlines():
+    lines = [line for line in text.splitlines() if line.strip()]
+    json_lines_only = bool(lines)
+    for line in lines:
         try:
             frame = json.loads(line.lstrip("\ufeff \r\n\t"))
         except (ValueError, json.JSONDecodeError):
-            continue
+            json_lines_only = False
+            break
+        if not isinstance(frame, dict):
+            json_lines_only = False
+            break
         if _is_result_envelope(frame):
             matches.append(frame)
-    if matches:
+    # A non-JSON prefix (for example PowerShell NativeCommandError) means the
+    # recovered payload is embedded/untrusted, even if a later line is valid.
+    if json_lines_only and matches:
         return matches[-1], "JSON_LINES"
 
     # Native stderr can prepend non-JSON material. Locate complete result
