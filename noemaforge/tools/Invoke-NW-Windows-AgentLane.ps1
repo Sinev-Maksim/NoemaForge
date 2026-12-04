@@ -41,7 +41,10 @@ function Invoke-LoggedNative {
     $exitCode = $null
     try {
         $ErrorActionPreference = 'Continue'
-        & $Command @Arguments 2>&1 | Out-File -LiteralPath $LogPath -Encoding UTF8
+        # WinPS 5.1 Out-File defaults to console width (often 80 columns),
+        # which may soft-wrap and destroy machine-readable Claude JSON.
+        # A large explicit width preserves long JSON lines (logs remain private).
+        & $Command @Arguments 2>&1 | Out-File -LiteralPath $LogPath -Encoding UTF8 -Width 131072
         $exitCode = $LASTEXITCODE
     }
     finally {
@@ -65,6 +68,13 @@ if ($SelfTestNativeStderr) {
         $negativeExit = Invoke-LoggedNative -Command 'py' -Arguments @('-3','-c',$negativeCode) -LogPath $tmpLog
         if ($negativeExit -ne 9) {
             throw ('WINDOWS_NATIVE_NONZERO_EXITCODE_SELFTEST_FAILED: exit=' + $negativeExit)
+        }
+        $longCode = 'import sys; sys.stdout.write(str(7)*1300); sys.exit(0)'
+        $longExit = Invoke-LoggedNative -Command 'py' -Arguments @('-3','-c',$longCode) -LogPath $tmpLog
+        $longLog = (Get-Content -LiteralPath $tmpLog -Raw).Trim()
+        if ($longExit -ne 0 -or $longLog.Length -ne 1300 -or
+            $longLog -match '[\r\n]') {
+            throw 'WINDOWS_NATIVE_STDOUT_LINE_WRAP_OR_TRUNCATION'
         }
         # Negative case intentionally left LASTEXITCODE=9; clear it only after
         # asserting that the wrapper correctly reported 9, so the script test exits 0.
