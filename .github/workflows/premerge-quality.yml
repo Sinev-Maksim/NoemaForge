@@ -12,6 +12,11 @@ name: Premerge quality gate
 # === End NoemaForge File Header ===
 
 on:
+  # Read-only validation for this isolated native Windows agent staging lane.
+  # No Claude/Codex calls, version bumps, deploys or releases are triggered here.
+  push:
+    branches:
+      - 'nw/windows-native-agent-lane-20261204'
   pull_request:
     branches:
       - release/0.32.2-hardening
@@ -258,3 +263,152 @@ jobs:
         run: |
           python -B -m unittest discover -s noemaforge/tests -p "test_windows_native_*.py" -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Parse Windows native agent launcher without invoking providers
+        shell: pwsh
+        run: |
+          $code = 'noemaforge/tools/Invoke-NW-Windows-AgentLane.ps1'
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath $code).Path,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Host 'PS_NATIVE_AGENT_LAUNCHER_PARSE_PASS'
+
+      - name: PowerShell 5.1 stderr-is-not-failure regression
+        shell: powershell
+        run: |
+          $code = 'noemaforge/tools/Invoke-NW-Windows-AgentLane.ps1'
+          $result = & $code -SelfTestNativeStderr
+          $lines = @($result | ForEach-Object { "$_" })
+          if (-not ($lines | Where-Object { $_ -eq 'NW_NATIVE_STDERR_EXITCODE_SELFTEST_PASS' })) {
+            throw 'POWERSHELL51_STDERR_SELFTEST_FAILED'
+          }
+          Write-Host 'POWERSHELL51_NATIVE_STDERR_SELFTEST_PASS'
+
+      - name: Classify synthetic Claude failure without exposing private logs
+        shell: powershell
+        run: |
+          $code = 'noemaforge/tools/Inspect-NW-Windows-AgentRun.ps1'
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath $code).Path,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) { throw 'INSPECT_RUN_PARSER_FAILED' }
+          $originalLocalAppData = $env:LOCALAPPDATA
+          $tempRoot = Join-Path $env:RUNNER_TEMP 'nw-inspection-fixture'
+          $env:LOCALAPPDATA = $tempRoot
+          try {
+            $runId = '20261204T010101'
+            $logDir = Join-Path $tempRoot ('NoemaForge\agent-runs\' + $runId)
+            New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+            $worktreeRoot = (Resolve-Path '.').Path
+            $head = (git rev-parse HEAD).Trim()
+            $fixture = [ordered]@{
+              apiVersion = 'noemaforge.windows-agent-lane/v1'
+              status = 'BLOCKED'
+              source_sha = $head
+              worktree = $worktreeRoot
+              error = 'CLAUDE_FAILED_ROUND_1'
+              claude_calls_attempted = 1
+              codex_calls_attempted = 0
+            }
+            $fixture | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $logDir 'run-report.json') -Encoding UTF8
+            'error: unknown option --permission-prompts (PRIVATE_TOKEN_EXAMPLE_MUST_NOT_LEAK)' |
+              Set-Content -LiteralPath (Join-Path $logDir 'claude-1.json') -Encoding UTF8
+            $diagnostic = & $code -RunId $runId -SkipCliProbe | ConvertFrom-Json
+            if ($diagnostic.claude_error_class -ne 'CLAUDE_CLI_OPTION_UNSUPPORTED') {
+              throw 'ERROR_CLASSIFICATION_FAILED'
+            }
+            if ($diagnostic.possible_unsupported_flag -ne '--permission-prompts') {
+              throw 'FLAG_DETECTION_FAILED'
+            }
+            if ($diagnostic.codex_calls_attempted -ne 0 -or $diagnostic.claude_calls_attempted -ne 1) {
+              throw 'RUN_ATTEMPT_LEDGER_FAILED'
+            }
+            if (($diagnostic | ConvertTo-Json -Depth 10) -match 'PRIVATE_TOKEN_EXAMPLE_MUST_NOT_LEAK') {
+              throw 'RAW_AGENT_LOG_PRIVACY_LEAK'
+            }
+            if (-not (@($diagnostic.documented_flags_not_checked_via_help) -contains '--max-turns')) {
+              throw 'UNDOCUMENTED_HELP_FALSE_POSITIVE_REINTRODUCED'
+            }
+            '{ "type":"result", "subtype":"error_during_execution", "is_error":true, "result":"PRIVATE_MODEL_OUTPUT_MUST_NOT_LEAK" }' |
+              Set-Content -LiteralPath (Join-Path $logDir 'claude-1.json') -Encoding UTF8
+            $structured = & $code -RunId $runId -SkipCliProbe | ConvertFrom-Json
+            if ($structured.claude_result_subtype -ne 'error_during_execution' -or
+                $structured.claude_is_error -ne $true -or
+                $structured.claude_error_class -ne 'CLAUDE_RESULT_ERROR_DURING_EXECUTION') {
+              throw 'STRUCTURED_CLAUDE_RESULT_CLASSIFICATION_FAILED'
+            }
+            if (($structured | ConvertTo-Json -Depth 10) -match 'PRIVATE_MODEL_OUTPUT_MUST_NOT_LEAK') {
+              throw 'STRUCTURED_MODEL_OUTPUT_PRIVACY_LEAK'
+            }
+            Write-Host 'NW_RUN_DIAGNOSTIC_SYNTHETIC_PASS'
+          } finally {
+            $env:LOCALAPPDATA = $originalLocalAppData
+          }
+
+      - name: Fail-closed Claude success plus is_error true regression (no provider)
+        shell: powershell
+        run: |
+          $code = 'noemaforge/tools/Invoke-NW-Windows-AgentLane.ps1'
+          $result = & $code -SelfTestClaudeEnvelope
+          if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $lines = @($result | ForEach-Object { "$_" })
+          if (-not ($lines | Where-Object { $_ -eq 'NW_CLAUDE_RESULT_ENVELOPE_SELFTEST_PASS' })) {
+            throw 'CLAUDE_SUCCESS_ERROR_ENVELOPE_NOT_GATED'
+          }
+          Write-Host 'NW_CLAUDE_ENVELOPE_FAIL_CLOSED_PASS'
+
+      - name: Claude OAuth login expiry offline preflight (no network or provider)
+        shell: powershell
+        run: |
+          $code = 'noemaforge/tools/Invoke-NW-Windows-AgentLane.ps1'
+          $result = & $code -SelfTestClaudeAuth
+          if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (@($result) -contains 'NW_CLAUDE_AUTH_EXPIRY_OFFLINE_SELFTEST_PASS')) {
+            throw 'CLAUDE_AUTH_EXPIRY_SELFTEST_FAILED'
+          }
+          Write-Host 'NW_CLAUDE_AUTH_EXPIRY_OFFLINE_SELFTEST_PASS'
+
+      - name: Parse bounded Windows TURN_LIMIT recovery controller (no provider)
+        shell: powershell
+        run: |
+          $code = 'noemaforge/tools/Invoke-NW-Windows-PartialRecovery.ps1'
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path -LiteralPath $code).Path,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw 'NW_PARTIAL_RECOVERY_PS51_PARSER_FAILED'
+          }
+          Write-Host 'NW_PARTIAL_RECOVERY_PS51_PARSER_PASS'
+
+      - name: Windows native agent launcher offline dry-run
+        shell: pwsh
+        run: |
+          $code = 'noemaforge/tools/Invoke-NW-Windows-AgentLane.ps1'
+          $result = & $code
+          if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $lines = @($result | ForEach-Object { "$_" })
+          if (-not ($lines | Where-Object { $_ -like 'DRY_RUN_ONLY: source=*' })) {
+            throw 'DRY_RUN_SOURCE_MISSING'
+          }
+          if (-not ($lines | Where-Object { $_ -eq 'NF_MODEL_CALLS_AUTHORIZED=0' })) {
+            throw 'DRY_RUN_AUTHORITY_MISSING'
+          }
+          Write-Host 'NW_WINDOWS_AGENT_OFFLINE_DRY_RUN_PASS'
+
