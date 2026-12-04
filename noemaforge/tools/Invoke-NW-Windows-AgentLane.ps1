@@ -55,7 +55,6 @@ $report = [ordered]@{
     evidence_dir = $evidence
     status = 'STARTED'
     error = $null
-    error = $null
     claude_calls_attempted = 0
     codex_calls_attempted = 0
     native_nf_model_calls_authorized = 0
