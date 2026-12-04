@@ -1,45 +1,30 @@
 #!/usr/bin/env python3
-"""Experimental Win32 AF_UNIX ToolProxy transport probe (never executes tools).
+"""Windows-native Named Pipe transport smoke test. Never invokes NoemaForge tools.
 
-WinSock supports AF_UNIX on modern Windows. The existing NF ToolProxy policy,
-stream/capability tokens, epochs, sandbox and exclusive lease are NOT certified
-by this transport probe. No background service or model is launched here.
+Python's socket.AF_UNIX may be unavailable on Windows despite WinSock support.
+Use Python stdlib multiprocessing.connection AF_PIPE on actual Windows.
+This probe does NOT secure or authorize ToolProxy: Windows named-pipe ACL,
+capability/epoch/lease, sandbox, reviews and model calls remain unverified.
 """
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import pathlib
-import socket
-import socketserver
+import secrets
 import sys
-import tempfile
 import threading
+import uuid
+from multiprocessing.connection import Listener, Client
 from typing import Any
 
-API_VERSION = "noemaforge.windows-native-transport-probe/v1"
+API_VERSION = "noemaforge.windows-native-transport-probe/v2"
 PROBE_REQUEST = b"NF_WINDOWS_NATIVE_IPC_PROBE_v1"
 PROBE_RESPONSE = b"NF_WINDOWS_NATIVE_IPC_ACK_v1"
 
 
-class ThreadedNativeUnixServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
-    """socketserver.TCPServer with AF_UNIX, including when UnixStreamServer is absent.
-
-    This is transport only; never bind a privileged ToolProxy Handler until
-    Windows ACL, capability/epoch and sandbox acceptance are independently proven.
-    """
-    address_family = getattr(socket, "AF_UNIX", -1)
-    daemon_threads = True
-    allow_reuse_address = False
-
-
-class _ProbeOnlyHandler(socketserver.BaseRequestHandler):
-    def handle(self) -> None:
-        self.request.settimeout(3)
-        received = self.request.recv(len(PROBE_REQUEST) + 1)
-        if received == PROBE_REQUEST:
-            self.request.sendall(PROBE_RESPONSE)
+def _is_windows_runtime() -> bool:
+    return sys.platform == "win32"
 
 
 def _validate_root(root: pathlib.Path) -> str | None:
@@ -50,55 +35,63 @@ def _validate_root(root: pathlib.Path) -> str | None:
     return None
 
 
-def _native_ipc_roundtrip(root: pathlib.Path) -> bool:
-    """Create and close one socket under a fresh temporary directory.
+def _pipe_roundtrip() -> bool:
+    """One-use Windows named pipe and fresh random authentication secret.
 
-    Never remove an existing socket file; fresh unique path prevents takeover.
-    This proves bytes transport only, not Windows NTFS ACL or ToolProxy security.
+    This is an IPC *mechanics* smoke only. The standard library authkey does
+    not establish Windows pipe ACLs, peer identity, ToolProxy authority or a
+    privileged service trust boundary. No user-supplied pipe name is accepted.
     """
-    with tempfile.TemporaryDirectory(prefix="nft_", dir=str(root)) as dirname:
-        endpoint = pathlib.Path(dirname) / "p.sock"
-        # sockaddr_un.sun_path length is bounded; leave room for trailing NUL.
-        if len(os.fsencode(endpoint)) > 103:
-            raise ValueError("AF_UNIX_SOCKET_PATH_TOO_LONG")
-        with ThreadedNativeUnixServer(str(endpoint), _ProbeOnlyHandler) as server:
-            thread = threading.Thread(target=server.handle_request, daemon=True)
-            thread.start()
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-                client.settimeout(3)
-                client.connect(str(endpoint))
-                client.sendall(PROBE_REQUEST)
-                response = client.recv(len(PROBE_RESPONSE) + 1)
-            thread.join(timeout=3)
-            return response == PROBE_RESPONSE and not thread.is_alive()
+    address = "\\\\.\\pipe\\NoemaForge_NWEV21_Probe_" + uuid.uuid4().hex
+    authkey = secrets.token_bytes(32)
+    result: dict[str, bool] = {"ok": False}
+
+    with Listener(address=address, family="AF_PIPE", authkey=authkey) as listener:
+        def serve_one() -> None:
+            try:
+                with listener.accept() as server:
+                    request = server.recv_bytes(128)
+                    if request == PROBE_REQUEST:
+                        server.send_bytes(PROBE_RESPONSE)
+                        result["ok"] = True
+            except (OSError, EOFError, ValueError):
+                result["ok"] = False
+
+        worker = threading.Thread(target=serve_one, daemon=True)
+        worker.start()
+        with Client(address=address, family="AF_PIPE", authkey=authkey) as client:
+            client.send_bytes(PROBE_REQUEST)
+            response = client.recv_bytes(128)
+        worker.join(timeout=3)
+        return bool(result["ok"] and response == PROBE_RESPONSE and not worker.is_alive())
 
 
 def assess(root: pathlib.Path, *, smoke: bool = False, platform: str | None = None) -> dict[str, Any]:
-    """Fail-closed Windows-native transport diagnostic, never a runtime gate pass."""
-    platform = sys.platform if platform is None else platform
-    failures: list[str] = []
-    available = hasattr(socket, "AF_UNIX") and socket.AF_UNIX >= 0
-    if platform != "win32":
-        failures.append("NATIVE_WINDOWS_REQUIRED")
-    if not available:
-        failures.append("AF_UNIX_UNAVAILABLE")
-    root_issue = _validate_root(root)
-    if root_issue:
-        failures.append(root_issue)
+    """Fail closed. A transport smoke is never a privileged NF-runtime gate."""
     observed = False
-    if smoke and not failures:
-        try:
-            observed = _native_ipc_roundtrip(root)
-        except (OSError, ValueError, TimeoutError) as exc:
-            failures.append(type(exc).__name__)
-        if not observed:
-            failures.append("NATIVE_IPC_ROUNDTRIP_UNVERIFIED")
+    failures: list[str] = []
+    actual_platform = sys.platform
+    reported_platform = actual_platform if platform is None else platform
+    if reported_platform != "win32" or not _is_windows_runtime():
+        failures.append("NATIVE_WINDOWS_REQUIRED")
+    issue = _validate_root(root)
+    if issue:
+        failures.append(issue)
     if not smoke:
         failures.append("NATIVE_IPC_SMOKE_NOT_RUN")
+    if smoke and not failures:
+        try:
+            observed = _pipe_roundtrip()
+        except (OSError, EOFError, ValueError, TimeoutError) as exc:
+            failures.append("WINDOWS_PIPE_ERROR:" + type(exc).__name__)
+        if not observed:
+            failures.append("NATIVE_IPC_ROUNDTRIP_UNVERIFIED")
+
     return {
         "apiVersion": API_VERSION,
-        "platform": platform,
-        "mode": "WIN32_AF_UNIX_TRANSPORT_ONLY",
+        "platform": reported_platform,
+        "mode": "WIN32_NAMED_PIPE_TRANSPORT_ONLY",
+        "backend": "AF_PIPE",
         "native_ipc_roundtrip_observed": observed,
         "failures": sorted(set(failures)),
         "toolproxy_windows_acl_attested": False,
@@ -113,12 +106,14 @@ def assess(root: pathlib.Path, *, smoke: bool = False, platform: str | None = No
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Native Windows AF_UNIX transport probe only; never runs NF tools")
-    parser.add_argument("--socket-root", type=pathlib.Path, required=True, help="Existing healthy Windows NTFS folder")
-    parser.add_argument("--smoke", action="store_true", help="Opt in to one temporary local socket roundtrip")
+    parser = argparse.ArgumentParser(description="Native Windows named-pipe transport probe; never runs NF tools")
+    parser.add_argument("--socket-root", type=pathlib.Path, required=True,
+                        help="Existing healthy Windows NTFS workspace (not an AF_PIPE path)")
+    parser.add_argument("--smoke", action="store_true", help="Opt in to one temporary local named-pipe roundtrip")
     args = parser.parse_args(argv)
     report = assess(args.socket_root, smoke=args.smoke)
     print(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2))
+    # Return 0 means IPC mechanics only, NOT NF readiness or security acceptance.
     return 0 if args.smoke and report["native_ipc_roundtrip_observed"] else 2
 
 
