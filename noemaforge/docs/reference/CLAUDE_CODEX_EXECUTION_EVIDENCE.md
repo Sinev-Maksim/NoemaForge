@@ -34,6 +34,12 @@
 
 **GITHUB FIX:** draft PR #361 adds `windows_native_codex_failure.py` (read-only local analyzer, sanitized enum-only categories) and regressions; future recovery launcher separately records Codex exit and review-file existence and classifies an actual failure without exposing private logs. The original reviewer attempt remains unverified until owner runs this **no-model, read-only** inspector. No NF-native gate promotion or merge.
 
+## 2026-12-04 confirmed model-not-found during independent recovery Codex review
+
+**VERIFIED_OPERATOR_OUTPUT:** local private-safe `windows_native_codex_failure.py --run-id 20261204T183722` classified `codex_error_class=MODEL_NOT_FOUND`, `codex_log_state=AVAILABLE`, `codex_log_bytes=2524`, `codex_log_lines=47`, `recorded_reviewer_attempt=ONE_ATTEMPT_RECORDED`, `review_file_state=MISSING`, `review_file_verdict=NOT_ATTESTED`, `review_status_recorded=REVIEW_BLOCKED`; old runner did not preserve exit code. This proves the attempted Codex review failed to obtain a model and no independent verdict exists; it does NOT indicate errors in Claude's two partially written source/test files. Current recovery launcher used `codex exec --sandbox read-only` without `--model`, inheriting project/user/default Codex model, and prior Windows user context had `model_not_found` with more than one explicit historical model. Do not select one based on guess.
+
+**Prevention/gates:** Native reviewer branch adds optional `--show-model-id` to print only safe model identifiers from the original Codex log and top-level `~/.codex/config.toml`, no raw logs or secrets. Future review controller requires an explicitly selected `-CodexModel`, passed to `codex exec --model`; selecting a model syntactically is **not** entitlement proof. Use interactive `codex` then `/model` to see models offered by the actual signed-in account; never change to an unsupported model or automate another paid attempt. The original reviewer ledger/worktree is preserved, and duplicate-attempt guard remains. Official command and configuration docs: https://developers.openai.com/codex/cli/reference/ and https://developers.openai.com/codex/config-basic/.
+
 ## Current deployment and security boundaries
 
 - Night Watch/NWEV21 prepared run `NWEV21-20261123T130839Z-2100f6c96` remains `PREPARED_INTEGRATION_BLOCKED`, `model_calls_authorized=0` and `release=BLOCKED`. Windows IPC smoke/CI never constitutes native target E2E or privileged ToolProxy security evidence.
