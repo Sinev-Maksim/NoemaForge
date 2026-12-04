@@ -30,6 +30,63 @@ class WindowsNativeCodexFailureTests(unittest.TestCase):
             }), encoding="utf-8"
         )
 
+    def test_optin_model_hint_from_failed_review_header(self):
+        self.log.write_text(
+            "OpenAI Codex CLI\nmodel: gpt-6.1-sol\n"
+            "Error response: model_not_found\nsecret=PRIVATE_CONFIG_TOKEN\n",
+            encoding="utf-8",
+        )
+        opts = self.root / ".codex"
+        opts.mkdir()
+        (opts / "config.toml").write_text(
+            'model = "gpt-6.1-sol"\napi_key = "PRIVATE_CREDENTIAL"\n'
+            '[profiles.test]\nmodel = "gpt-6.2-sol"\n',
+            encoding="utf-8",
+        )
+        result = diag.inspect_run(
+            self.run_id, self.root, show_model_id=True, home=self.root
+        )
+        self.assertEqual(result["failed_review_logged_model_id"], "gpt-6.1-sol")
+        self.assertEqual(result["failed_review_model_evidence"], "CODEX_LOCAL_LOG_HEADER")
+        self.assertEqual(result["user_codex_config_model_id"], "gpt-6.1-sol")
+        self.assertFalse(result["model_access_confirmed"])
+        self.assertNotIn("PRIVATE_", json.dumps(result))
+
+    def test_default_does_not_expose_model(self):
+        self.log.write_text("model: gpt-6.1-sol\nmodel_not_found\n", encoding="utf-8")
+        result = diag.inspect_run(self.run_id, self.root)
+        self.assertIsNone(result["failed_review_logged_model_id"])
+        self.assertFalse(result["model_id_diagnostic_opt_in"])
+        self.assertNotIn("gpt-6.1-sol", json.dumps(result))
+
+    def test_model_hint_is_not_entitlement(self):
+        self.log.write_text("model: gpt-6.2-sol\nmodel_not_found\n", encoding="utf-8")
+        result = diag.inspect_run(self.run_id, self.root, show_model_id=True, home=self.root)
+        self.assertEqual(result["failed_review_logged_model_id"], "gpt-6.2-sol")
+        self.assertFalse(result["model_access_confirmed"])
+        self.assertEqual(result["recommended_model_action"], "SELECT_AVAILABLE_MODEL_WITH_CODEX_INTERACTIVE_SLASH_MODEL")
+
+    def test_no_model_hint_from_private_prompt(self):
+        self.log.write_text(
+            "model_not_found\nUser prompt mentions model gpt-6.1-sol\n"
+            "Secret PRIVATE_PROMPT_XYZ\n",
+            encoding="utf-8",
+        )
+        result = diag.inspect_run(self.run_id, self.root, show_model_id=True, home=self.root)
+        self.assertIsNone(result["failed_review_logged_model_id"])
+        self.assertNotIn("PRIVATE_", json.dumps(result))
+
+    def test_invalid_config_model_not_exposed(self):
+        self.log.write_text("model_not_found\n", encoding="utf-8")
+        opts = self.root / ".codex"
+        opts.mkdir()
+        (opts / "config.toml").write_text(
+            'model = "danger:SECRET_PRIVATE_TOKEN"\n', encoding="utf-8"
+        )
+        result = diag.inspect_run(self.run_id, self.root, show_model_id=True, home=self.root)
+        self.assertIsNone(result["user_codex_config_model_id"])
+        self.assertNotIn("SECRET_", json.dumps(result))
+
     def test_existing_attempt_with_model_not_found_is_classified_and_private(self):
         secret = "PRIVATE_AUTH_TOKEN_XYZ"
         self.log.write_text(
