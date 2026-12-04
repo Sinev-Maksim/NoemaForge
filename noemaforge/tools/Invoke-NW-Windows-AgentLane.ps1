@@ -97,6 +97,27 @@ finally {
     Remove-Item -LiteralPath $authLog -Force -ErrorAction SilentlyContinue
 }
 
+# Validate required Claude CLI syntax BEFORE allocating a new worktree or model budget.
+$helpLog = [System.IO.Path]::GetTempFileName()
+try {
+    if ((Invoke-LoggedNative -Command 'claude' -Arguments @('--help') -LogPath $helpLog) -ne 0) {
+        throw 'CLAUDE_CLI_HELP_UNAVAILABLE'
+    }
+    $helpText = Get-Content -LiteralPath $helpLog -Raw
+    foreach ($requiredFlag in @('--restricted','--permission-prompts','--max-budget-usd','--permission-mode','--tools','--max-turns','--output-format')) {
+        if ($helpText.IndexOf($requiredFlag,[StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            throw ('CLAUDE_CLI_UNSUPPORTED_REQUIRED_FLAG: ' + $requiredFlag)
+        }
+    }
+    if ($helpText.IndexOf('--disallowedTools',[StringComparison]::OrdinalIgnoreCase) -lt 0 -and
+        $helpText.IndexOf('--disallowed-tools',[StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw 'CLAUDE_CLI_UNSUPPORTED_REQUIRED_FLAG: --disallowedTools'
+    }
+}
+finally {
+    Remove-Item -LiteralPath $helpLog -Force -ErrorAction SilentlyContinue
+}
+
 $stamp = Get-Date -Format 'yyyyMMddTHHmmss'
 $branch = 'nw-agent/windows-' + $stamp
 $worktree = Join-Path $HOME ('.noemaforge\nw-agent-' + $stamp)
@@ -231,6 +252,17 @@ catch {
     $report['error'] = $_.Exception.Message
     SaveReport
     Write-Host ('NW_WINDOWS_AGENT_LANE_BLOCKED: ' + $_.Exception.Message)
+    # This never invokes models, writes source or leaks raw agent logs.
+    if ($report.claude_calls_attempted -gt 0) {
+        $inspector = Join-Path $PSScriptRoot 'Inspect-NW-Windows-AgentRun.ps1'
+        if (Test-Path -LiteralPath $inspector -PathType Leaf) {
+            try {
+                & $inspector -RunId $stamp -SkipCliProbe
+            } catch {
+                Write-Host 'RUN_INSPECTION_UNAVAILABLE: use preserved evidence directory'
+            }
+        }
+    }
     throw
 }
 finally {
