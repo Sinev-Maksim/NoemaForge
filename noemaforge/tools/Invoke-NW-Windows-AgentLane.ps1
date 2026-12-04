@@ -52,11 +52,18 @@ function Invoke-LoggedNative {
 if ($SelfTestNativeStderr) {
     $tmpLog = [System.IO.Path]::GetTempFileName()
     try {
-        $probeCode = 'import sys; sys.stderr.write("NW_NATIVE_EXPECTED_STDERR\\n"); sys.exit(0)'
+        # No nested quote characters: Windows PowerShell 5.1 uses legacy native
+        # argument quoting, which can change Python -c scripts containing quotes.
+        $probeCode = 'import sys; sys.stderr.write(str(571094)); sys.exit(0)'
         $probeExit = Invoke-LoggedNative -Command 'py' -Arguments @('-3','-c',$probeCode) -LogPath $tmpLog
         $probeLog = Get-Content -LiteralPath $tmpLog -Raw
-        if ($probeExit -ne 0 -or $probeLog -notmatch 'NW_NATIVE_EXPECTED_STDERR') {
-            throw 'WINDOWS_NATIVE_STDERR_SELFTEST_FAILED'
+        if ($probeExit -ne 0 -or $probeLog -notmatch '571094') {
+            throw ('WINDOWS_NATIVE_STDERR_SELFTEST_FAILED: exit=' + $probeExit)
+        }
+        $negativeCode = 'import sys; sys.stderr.write(str(571095)); sys.exit(9)'
+        $negativeExit = Invoke-LoggedNative -Command 'py' -Arguments @('-3','-c',$negativeCode) -LogPath $tmpLog
+        if ($negativeExit -ne 9) {
+            throw ('WINDOWS_NATIVE_NONZERO_EXITCODE_SELFTEST_FAILED: exit=' + $negativeExit)
         }
         Write-Output 'NW_NATIVE_STDERR_EXITCODE_SELFTEST_PASS'
         return
