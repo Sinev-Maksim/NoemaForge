@@ -136,7 +136,9 @@ function RunWindowsTests([string]$log) {
     $testExit = Invoke-LoggedNative -Command 'py' -Arguments $args -LogPath $log
     if ($testExit -ne 0) { throw 'WINDOWS_NATIVE_TEST_FAILURE' }
     $testOutput = Get-Content -LiteralPath $log -Raw
-    if ($testOutput -notmatch '(?m)^OK(?:\s*\(skipped=\d+\))?\s*
+    if ($testOutput -notmatch 'Ran [1-9][0-9]* tests') {
+        throw 'WINDOWS_NATIVE_TEST_RESULT_UNVERIFIED'
+    }
 }
 
 $prompt = @'
@@ -201,91 +203,6 @@ try {
             !(Test-Path -LiteralPath $reviewFile)) {
             throw 'CODEX_REVIEW_FAILED'
         }
-        $review = Get-Content -LiteralPath $reviewFile -Raw
-        $verdict = if ($review -match '(?mi)^Verdict:\s*PASS\s*$') { 'PASS' } else { 'FAIL_OR_UNKNOWN' }
-        $report.rounds += [ordered]@{ round = $round; native_windows_tests = 'PASS'; codex_advisory = $verdict }
-        SaveReport
-        if ($verdict -eq 'PASS') { break }
-        $prompt = 'Revise the bounded adapter ONLY to address these blocking Codex findings. Preserve ALL restrictions and allowed file paths. Review: ' + $review.Substring(0, [Math]::Min(12000,$review.Length))
-    }
-    $report.status = if ($verdict -eq 'PASS') { 'LAB_CODEX_ADVISORY_PASS_NOT_NATIVE_ATTESTED' } else { 'LAB_REVIEW_BLOCKED' }
-    SaveReport
-    Write-Host ('NW_WINDOWS_AGENT_LANE_FINISHED: report=' + $reportPath)
-    Write-Host ('WORKTREE=' + $worktree)
-    Write-Host 'No automatic commit, push, merge, release or NWEV21 native model calls.'
-}
-catch {
-    $report.status = 'BLOCKED'
-    $report['error'] = $_.Exception.Message
-    SaveReport
-    Write-Host ('NW_WINDOWS_AGENT_LANE_BLOCKED: ' + $_.Exception.Message)
-    throw
-}
-finally {
-    if ($inWorktree) { Pop-Location }
-}
-) {
-        throw 'WINDOWS_NATIVE_TEST_RESULT_UNVERIFIED'
-    }
-}
-
-$prompt = @'
-You are Claude, implementer ONLY, in a NEW clean native Windows lab worktree.
-Read AGENTS.md, CLAUDE.md and noemaforge/configs/windows-native-code-map.json.
-Read the existing AF_PIPE smoke and the core toolproxy.py for context.
-Implement the FIRST bounded slice of the native Windows ToolProxy port:
-add a stdlib-only windows_toolproxy_ipc.py adapter and tests named
-test_windows_native_toolproxy_ipc.py. Cover bounded framing, max request size,
-timeouts, clean shutdown and typed fail-closed authorization state.
-Do NOT bind privileged NF Handler, run models, enable exec.run, issue tokens,
-start services, alter Contract Epoch, fabricate Windows NTFS ACL attestation,
-claim lease/sandbox/E2E PASS, or use WSL/Docker/Linux VM or a shell.
-Use only these paths: noemaforge/src/windows_native_*.py,
-noemaforge/src/windows_toolproxy_*.py,
-noemaforge/tests/test_windows_native_*.py,
-noemaforge/tests/test_windows_toolproxy_*.py.
-No Git commands/commits/pushes. The caller runs tests and independent review.
-Write code and tests, then summarize evidence and remaining blockers.
-'@
-$inWorktree = $false
-try {
-    Push-Location -LiteralPath $worktree
-    $inWorktree = $true
-    $inventoryLog = Join-Path $evidence 'inventory.log'
-    $inventoryOut = Join-Path $evidence 'code-inventory.json'
-    & py -3 -B (Join-Path $worktree 'noemaforge\tools\windows_native_code_inventory.py') --repo-root $worktree --output $inventoryOut *> $inventoryLog
-    if ($LASTEXITCODE -ne 0) { throw 'CODE_INVENTORY_FAILED' }
-
-    for ($round = 1; $round -le $ReviewRounds; $round++) {
-        $report.claude_calls_attempted++
-        SaveReport
-        Write-Host ('CLAUDE_IMPLEMENTATION_ROUND=' + $round)
-        $claudeLog = Join-Path $evidence ('claude-' + $round + '.json')
-        & claude -p $prompt --restricted --tools 'Read,Glob,Grep,Edit,Write' --disallowedTools 'mcp__*' --permission-mode acceptEdits --permission-prompts none --max-turns $ClaudeMaxTurns --max-budget-usd $ClaudeMaxUsdPerRound --output-format json *> $claudeLog
-        if ($LASTEXITCODE -ne 0) { throw ('CLAUDE_FAILED_ROUND_' + $round) }
-        CheckAgentChanges
-        $expectedSource = Join-Path $worktree 'noemaforge\src\windows_toolproxy_ipc.py'
-        $expectedTest = Join-Path $worktree 'noemaforge\tests\test_windows_native_toolproxy_ipc.py'
-        if (!(Test-Path -LiteralPath $expectedSource) -or !(Test-Path -LiteralPath $expectedTest)) {
-            throw 'EXPECTED_ADAPTER_OR_TEST_MISSING'
-        }
-        $newFiles = @(git -C $worktree ls-files --others --exclude-standard)
-        if ($LASTEXITCODE -ne 0) { throw 'UNTRACKED_FILES_UNAVAILABLE' }
-        foreach ($newFile in $newFiles) {
-            & git -C $worktree add -N -- $newFile
-            if ($LASTEXITCODE -ne 0) { throw ('INTENT_TO_ADD_FAILED: ' + $newFile) }
-        }
-        RunWindowsTests (Join-Path $evidence ('tests-' + $round + '.log'))
-        $reviewFile = Join-Path $evidence ('codex-review-' + $round + '.md')
-        $reviewPrompt = 'Independent security review of current UNCOMMITTED diff against HEAD. Read AGENTS.md and noemaforge/configs/windows-native-code-map.json. Give first line exactly Verdict: PASS or Verdict: FAIL, then Blocking Issues and Tests. Must remain fail-closed: no real ToolProxy handler, ACL/epoch/lease/sandbox assertions, models or host subprocess.'
-        $report.codex_calls_attempted++
-        SaveReport
-        $diffStat = Join-Path $evidence ('diff-' + $round + '.stat')
-        & git -C $worktree diff --stat HEAD *> $diffStat
-        if ($LASTEXITCODE -ne 0) { throw 'DIFF_STAT_FAILED' }
-        $codexLog = Join-Path $evidence ('codex-' + $round + '.log')
-        & codex exec --sandbox read-only --output-last-message $reviewFile $reviewPrompt *> $codexLog
-        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $reviewFile)) { throw 'CODEX_REVIEW_FAILED' }
         $review = Get-Content -LiteralPath $reviewFile -Raw
         $verdict = if ($review -match '(?mi)^Verdict:\s*PASS\s*$') { 'PASS' } else { 'FAIL_OR_UNKNOWN' }
         $report.rounds += [ordered]@{ round = $round; native_windows_tests = 'PASS'; codex_advisory = $verdict }
