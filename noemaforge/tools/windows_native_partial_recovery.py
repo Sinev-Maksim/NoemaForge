@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -119,8 +120,11 @@ def inspect_run(
         target = worktree / change["path"]
         if not target.is_file() or target.is_symlink() or target.stat().st_size > 2_000_000:
             raise ValueError("GENERATED_FILE_INVALID")
+        raw = target.read_bytes()
+        change["bytes"] = len(raw)
+        change["sha256"] = hashlib.sha256(raw).hexdigest()
         try:
-            ast.parse(target.read_text(encoding="utf-8"), filename=change["path"])
+            ast.parse(raw.decode("utf-8"), filename=change["path"])
         except (UnicodeError, SyntaxError) as exc:
             syntax.append({"path": change["path"], "status": "INVALID_PYTHON_SYNTAX",
                            "line": getattr(exc, "lineno", None)})
