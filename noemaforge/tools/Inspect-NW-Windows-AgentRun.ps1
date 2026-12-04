@@ -48,6 +48,17 @@ if (-not (Test-Path -LiteralPath $logPath -PathType Leaf)) {
 } elseif ($raw -match '(?i)context length|maximum context|prompt is too long') {
     $class = 'CLAUDE_CONTEXT_LIMIT'
 }
+# Claude -p returns machine-readable result objects. Extract only bounded
+# safe enum/boolean metadata; never echo result, message or error text.
+$claudeResultSubtype = $null
+$claudeIsError = $null
+$matchSubtype = [regex]::Match($raw, '"subtype"\s*:\s*"([A-Za-z0-9_-]{1,64})"')
+if ($matchSubtype.Success) { $claudeResultSubtype = $matchSubtype.Groups[1].Value }
+$matchIsError = [regex]::Match($raw, '"is_error"\s*:\s*(true|false)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+if ($matchIsError.Success) { $claudeIsError = [bool]::Parse($matchIsError.Groups[1].Value) }
+if ($class -eq 'CLAUDE_FAILURE_UNCLASSIFIED' -and $claudeResultSubtype -in @('error_max_turns','error_during_execution','error_max_budget_usd','error_context_window','error_max_structured_output_retries')) {
+    $class = 'CLAUDE_RESULT_' + $claudeResultSubtype.ToUpperInvariant()
+}
 $invalidFlag = $null
 if ($class -eq 'CLAUDE_CLI_OPTION_UNSUPPORTED') {
     foreach ($flag in @('--restricted','--permission-prompts','--max-budget-usd','--disallowedTools','--permission-mode','--tools','--max-turns','--output-format')) {
@@ -79,7 +90,11 @@ if ($report.worktree -is [string] -and (Test-Path -LiteralPath $report.worktree 
     $gitStatus = 'WORKTREE_MISSING'
 }
 $claudeVersion = 'NOT_CHECKED'
-$requiredFlags = @('--restricted','--permission-prompts','--max-budget-usd','--permission-mode','--tools','--disallowedTools','--max-turns','--output-format')
+# Not all documented options are printed by "claude --help".
+# In particular, --max-turns is a real documented -p limit but absent from
+# help on some versions. Its absence is NOT an incompatibility.
+$requiredFlags = @('--restricted','--permission-prompts','--max-budget-usd','--permission-mode','--tools','--disallowedTools','--output-format')
+$documentedHiddenFlags = @('--max-turns')
 $missingFlags = @()
 if (-not $SkipCliProbe) {
     if (Get-Command claude -ErrorAction SilentlyContinue) {
@@ -124,8 +139,11 @@ $out = [ordered]@{
     codex_calls_attempted = $report.codex_calls_attempted
     claude_error_class = $class
     possible_unsupported_flag = $invalidFlag
+    claude_result_subtype = $claudeResultSubtype
+    claude_is_error = $claudeIsError
     claude_version = $claudeVersion
     required_flags_absent_in_help = $missingFlags
+    documented_flags_not_checked_via_help = $documentedHiddenFlags
     local_worktree_head = $worktreeHead
     worktree_state = $gitStatus
     modified_files_count = $modifiedCount
