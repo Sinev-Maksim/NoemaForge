@@ -68,6 +68,44 @@ if ($class -eq 'CLAUDE_CLI_OPTION_UNSUPPORTED') {
         }
     }
 }
+# Parse the actual Claude -p output envelope instead of inferring error type
+# from substring matches in a transcript that can include private prompts.
+# The Python helper emits ONLY allowlisted metadata; NEVER forward its raw
+# stderr/stdout on failure to the report (those may contain private details).
+$claudeEnvelope = $null
+$claudeEnvelopeStatus = 'UNAVAILABLE'
+$envelopeTool = Join-Path $PSScriptRoot 'windows_native_claude_result.py'
+if ((Test-Path -LiteralPath $envelopeTool -PathType Leaf) -and
+    (Test-Path -LiteralPath $logPath -PathType Leaf) -and
+    (Get-Command py -ErrorAction SilentlyContinue)) {
+    $oldPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $envelopeLines = & py -3 -B $envelopeTool --log $logPath 2>&1
+        $envelopeExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $oldPreference
+    }
+    if ($envelopeExit -eq 0) {
+        try {
+            $claudeEnvelope = ($envelopeLines | Out-String) | ConvertFrom-Json -ErrorAction Stop
+            $claudeEnvelopeStatus = 'PARSED_SAFE_METADATA'
+        } catch {
+            $claudeEnvelopeStatus = 'INVALID_SAFE_METADATA'
+        }
+    } else {
+        $claudeEnvelopeStatus = 'HELPER_FAILED'
+    }
+}
+if ($null -ne $claudeEnvelope -and $claudeEnvelope.result_present) {
+    $claudeResultSubtype = $claudeEnvelope.subtype
+    $claudeIsError = $claudeEnvelope.is_error
+    if ($claudeEnvelope.error_class -ne 'NONE' -and
+        $claudeEnvelope.error_class -ne 'RESULT_UNAVAILABLE') {
+        $class = $claudeEnvelope.error_class
+    }
+}
+
 $worktreeHead = $null
 $gitStatus = 'NOT_INSPECTED'
 $modifiedCount = $null
@@ -141,6 +179,14 @@ $out = [ordered]@{
     possible_unsupported_flag = $invalidFlag
     claude_result_subtype = $claudeResultSubtype
     claude_is_error = $claudeIsError
+    claude_envelope_status = $claudeEnvelopeStatus
+    claude_envelope_verified_success = if ($null -ne $claudeEnvelope) { $claudeEnvelope.verified_success } else { $false }
+    claude_contradictory_success_envelope = if ($null -ne $claudeEnvelope) { $claudeEnvelope.contradictory_success_envelope } else { $null }
+    claude_error_class_from_result = if ($null -ne $claudeEnvelope) { $claudeEnvelope.error_class } else { $null }
+    claude_num_turns = if ($null -ne $claudeEnvelope) { $claudeEnvelope.num_turns } else { $null }
+    claude_duration_api_ms = if ($null -ne $claudeEnvelope) { $claudeEnvelope.duration_api_ms } else { $null }
+    claude_total_cost_usd_estimated = if ($null -ne $claudeEnvelope) { $claudeEnvelope.total_cost_usd_estimated } else { $null }
+    claude_provider_call_proven_by_tokens = if ($null -ne $claudeEnvelope) { $claudeEnvelope.provider_call_proven } else { $false }
     claude_version = $claudeVersion
     required_flags_absent_in_help = $missingFlags
     documented_flags_not_checked_via_help = $documentedHiddenFlags
