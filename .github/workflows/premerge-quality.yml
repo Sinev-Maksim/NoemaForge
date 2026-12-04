@@ -357,6 +357,18 @@ jobs:
             $env:LOCALAPPDATA = $originalLocalAppData
           }
 
+      - name: Fail-closed Claude success plus is_error true regression (no provider)
+        shell: powershell
+        run: |
+          $code = 'noemaforge/tools/Invoke-NW-Windows-AgentLane.ps1'
+          $result = & $code -SelfTestClaudeEnvelope
+          if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $lines = @($result | ForEach-Object { "$_" })
+          if (-not ($lines | Where-Object { $_ -eq 'NW_CLAUDE_RESULT_ENVELOPE_SELFTEST_PASS' })) {
+            throw 'CLAUDE_SUCCESS_ERROR_ENVELOPE_NOT_GATED'
+          }
+          Write-Host 'NW_CLAUDE_ENVELOPE_FAIL_CLOSED_PASS'
+
       - name: Windows native agent launcher offline dry-run
         shell: pwsh
         run: |
