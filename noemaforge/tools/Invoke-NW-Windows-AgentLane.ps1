@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0 -or $dirty.Count -gt 0) { throw 'SOURCE_NOT_CLEAN' }
 if (!(Test-Path -LiteralPath (Join-Path $root 'noemaforge\configs\windows-native-code-map.json'))) {
     throw 'CODE_MAP_MISSING'
 }
-foreach ($cmd in @('git','py','claude','codex')) {
+foreach ($cmd in @('git','py')) {
     if (!(Get-Command $cmd -ErrorAction SilentlyContinue)) { throw ('COMMAND_MISSING: ' + $cmd) }
 }
 if (-not $Run) {
@@ -31,6 +31,9 @@ if (-not $Run) {
     Write-Output 'Execute with -Run only after deciding to permit bounded external Claude/Codex calls.'
     Write-Output 'NF_MODEL_CALLS_AUTHORIZED=0'
     return
+}
+foreach ($cmd in @('claude','codex')) {
+    if (!(Get-Command $cmd -ErrorAction SilentlyContinue)) { throw ('COMMAND_MISSING: ' + $cmd) }
 }
 & claude auth status *> $null
 if ($LASTEXITCODE -ne 0) { throw 'CLAUDE_AUTH_REQUIRED' }
