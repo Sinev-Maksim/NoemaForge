@@ -1,0 +1,136 @@
+<#
+Read-only inspection of a stopped Windows-native Claude/Codex lab run.
+Displays ONLY structural status, classified error and version/flag support.
+NEVER prints or uploads raw agent logs (may contain private prompts/tokens).
+No source edits, provider calls, Git mutations, model calls, retry or release.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)]
+    [ValidatePattern('^[0-9]{8}T[0-9]{6}$')]
+    [string]$RunId,
+    [switch]$SkipCliProbe
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+    throw 'WIN32_ONLY'
+}
+if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { throw 'LOCALAPPDATA_UNAVAILABLE' }
+$dir = Join-Path $env:LOCALAPPDATA ('NoemaForge\agent-runs\' + $RunId)
+$reportPath = Join-Path $dir 'run-report.json'
+$logPath = Join-Path $dir 'claude-1.json'
+if (!(Test-Path -LiteralPath $reportPath -PathType Leaf)) {
+    throw ('RUN_REPORT_MISSING: ' + $dir)
+}
+$report = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($report.apiVersion -ne 'noemaforge.windows-agent-lane/v1') { throw 'UNEXPECTED_RUN_REPORT_SCHEMA' }
+$raw = ''
+if (Test-Path -LiteralPath $logPath -PathType Leaf) {
+    # Bound amount of locally inspected untrusted text. Do NOT expose or log raw.
+    $raw = (Get-Content -LiteralPath $logPath -Tail 300 -Encoding UTF8) -join [Environment]::NewLine
+}
+$class = 'CLAUDE_FAILURE_UNCLASSIFIED'
+if (-not (Test-Path -LiteralPath $logPath -PathType Leaf)) {
+    $class = 'CLAUDE_LOG_MISSING'
+} elseif ($raw -match '(?i)unknown option|unrecognized option|unknown argument|invalid option|unexpected argument') {
+    $class = 'CLAUDE_CLI_OPTION_UNSUPPORTED'
+} elseif ($raw -match '(?i)login required|not logged in|authentication required|invalid api key|unauthorized|token expired') {
+    $class = 'CLAUDE_AUTH_OR_CREDENTIAL'
+} elseif ($raw -match '(?i)rate limit|rate_limit|429\b|too many requests') {
+    $class = 'CLAUDE_RATE_LIMIT'
+} elseif ($raw -match '(?i)budget limit|billing|credits exhausted|insufficient credits|payment required') {
+    $class = 'CLAUDE_BUDGET_OR_BILLING'
+} elseif ($raw -match '(?i)permission denied|tool.*denied|blocked by permissions|not permitted|policy restriction') {
+    $class = 'CLAUDE_PERMISSION_DENIED'
+} elseif ($raw -match '(?i)overloaded|service unavailable|ECONNRESET|ETIMEDOUT|network error') {
+    $class = 'CLAUDE_TRANSIENT_OR_NETWORK'
+} elseif ($raw -match '(?i)context length|maximum context|prompt is too long') {
+    $class = 'CLAUDE_CONTEXT_LIMIT'
+}
+$invalidFlag = $null
+if ($class -eq 'CLAUDE_CLI_OPTION_UNSUPPORTED') {
+    foreach ($flag in @('--restricted','--permission-prompts','--max-budget-usd','--disallowedTools','--permission-mode','--tools','--max-turns','--output-format')) {
+        if ($raw.IndexOf($flag,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            $invalidFlag = $flag
+            break
+        }
+    }
+}
+$worktreeHead = $null
+$gitStatus = 'NOT_INSPECTED'
+$modifiedCount = $null
+if ($report.worktree -is [string] -and (Test-Path -LiteralPath $report.worktree -PathType Container)) {
+    $w = $report.worktree
+    $headOutput = & git -C $w rev-parse HEAD 2>$null
+    if ($LASTEXITCODE -eq 0 -and $headOutput -match '^[a-f0-9]{40}$') {
+        $worktreeHead = ($headOutput | Select-Object -First 1).Trim()
+        $changes = @(& git -C $w status --porcelain --untracked-files=all 2>$null)
+        if ($LASTEXITCODE -eq 0) {
+            $gitStatus = if ($changes.Count -eq 0) { 'CLEAN' } else { 'DIRTY_PRESERVE' }
+            $modifiedCount = $changes.Count
+        } else {
+            $gitStatus = 'STATUS_UNAVAILABLE'
+        }
+    } else {
+        $gitStatus = 'HEAD_UNAVAILABLE'
+    }
+} else {
+    $gitStatus = 'WORKTREE_MISSING'
+}
+$claudeVersion = 'NOT_CHECKED'
+$requiredFlags = @('--restricted','--permission-prompts','--max-budget-usd','--permission-mode','--tools','--disallowedTools','--max-turns','--output-format')
+$missingFlags = @()
+if (-not $SkipCliProbe) {
+    if (Get-Command claude -ErrorAction SilentlyContinue) {
+        $old = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $versionLines = & claude --version 2>&1
+            $versionExit = $LASTEXITCODE
+            $helpLines = & claude --help 2>&1
+            $helpExit = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $old
+        }
+        if ($versionExit -eq 0) {
+            $versionText = ($versionLines | Out-String)
+            $v = [regex]::Match($versionText,'[0-9]+\.[0-9]+\.[0-9]+')
+            if ($v.Success) { $claudeVersion = $v.Value }
+        }
+        if ($helpExit -eq 0) {
+            $helpText = $helpLines | Out-String
+            foreach ($flag in $requiredFlags) {
+                if ($helpText.IndexOf($flag,[StringComparison]::OrdinalIgnoreCase) -lt 0) {
+                    $missingFlags += $flag
+                }
+            }
+        } else {
+            $missingFlags += 'HELP_UNAVAILABLE'
+        }
+    } else {
+        $claudeVersion = 'CLI_MISSING'
+        $missingFlags += 'CLAUDE_CLI_UNAVAILABLE'
+    }
+}
+# This is a local diagnostic, NOT reviewer attestation or source mutation.
+$out = [ordered]@{
+    apiVersion = 'noemaforge.windows-agent-run-diagnostic/v1'
+    run_id = $RunId
+    source_sha = $report.source_sha
+    status = $report.status
+    recorded_error = $report.error
+    claude_calls_attempted = $report.claude_calls_attempted
+    codex_calls_attempted = $report.codex_calls_attempted
+    claude_error_class = $class
+    possible_unsupported_flag = $invalidFlag
+    claude_version = $claudeVersion
+    required_flags_absent_in_help = $missingFlags
+    local_worktree_head = $worktreeHead
+    worktree_state = $gitStatus
+    modified_files_count = $modifiedCount
+    action = 'PRESERVE_EXISTING_RUN_AND_WORKTREE_NO_RETRY'
+    nf_model_calls_authorized = 0
+    release = 'BLOCKED'
+}
+$out | ConvertTo-Json -Depth 6
