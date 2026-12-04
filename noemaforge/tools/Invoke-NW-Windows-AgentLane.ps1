@@ -6,6 +6,7 @@ No WSL/VM, unrestricted shell, NF model execution, commit, push, merge or releas
 param(
     [switch]$Run,
     [switch]$SelfTestNativeStderr,
+    [switch]$SelfTestClaudeEnvelope,
     [ValidateRange(1,2)][int]$ReviewRounds = 2,
     [ValidateRange(1,15)][int]$ClaudeMaxTurns = 10,
     [ValidateRange(0.5,10)][double]$ClaudeMaxUsdPerRound = 3.0
@@ -73,6 +74,29 @@ if ($SelfTestNativeStderr) {
     }
     finally {
         Remove-Item -LiteralPath $tmpLog -Force -ErrorAction SilentlyContinue
+    }
+}
+if ($SelfTestClaudeEnvelope) {
+    $file = [System.IO.Path]::GetTempFileName()
+    try {
+        $tool = Join-Path $PSScriptRoot 'windows_native_claude_result.py'
+        if (!(Test-Path -LiteralPath $tool -PathType Leaf)) { throw 'CLAUDE_RESULT_HELPER_MISSING' }
+        [System.IO.File]::WriteAllText($file,'{"type":"result","subtype":"success","is_error":true,"result":"API Error: Rate limit reached"}')
+        $bad = & py -3 -B $tool --log $file | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or $bad.verified_success -ne $false -or
+            $bad.contradictory_success_envelope -ne $true -or $bad.error_class -ne 'API_RATE_LIMIT') {
+            throw 'CLAUDE_RESULT_CONTRADICTORY_SUCCESS_NOT_BLOCKED'
+        }
+        [System.IO.File]::WriteAllText($file,'{"type":"result","subtype":"success","is_error":false,"result":"done"}')
+        $good = & py -3 -B $tool --log $file | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or $good.verified_success -ne $true -or $good.error_class -ne 'NONE') {
+            throw 'CLAUDE_RESULT_TRUE_SUCCESS_NOT_ACCEPTED'
+        }
+        $global:LASTEXITCODE = 0
+        Write-Output 'NW_CLAUDE_RESULT_ENVELOPE_SELFTEST_PASS'
+        return
+    } finally {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
     }
 }
 if (-not $Run) {
@@ -208,8 +232,82 @@ try {
         Write-Host ('CLAUDE_IMPLEMENTATION_ROUND=' + $round)
         $claudeLog = Join-Path $evidence ('claude-' + $round + '.json')
         $claudeArgs = @('-p',$prompt,'--restricted','--tools','Read,Glob,Grep,Edit,Write','--disallowedTools','mcp__*','--permission-mode','acceptEdits','--permission-prompts','none','--max-turns',"$ClaudeMaxTurns",'--max-budget-usd',"$ClaudeMaxUsdPerRound",'--output-format','json')
-        if ((Invoke-LoggedNative -Command 'claude' -Arguments $claudeArgs -LogPath $claudeLog) -ne 0) {
-            throw ('CLAUDE_FAILED_ROUND_' + $round)
+        $claudeExit = Invoke-LoggedNative -Command 'claude' -Arguments $claudeArgs -LogPath $claudeLog
+        $resultTool = Join-Path $PSScriptRoot 'windows_native_claude_result.py'
+        if (!(Test-Path -LiteralPath $resultTool -PathType Leaf)) { throw 'CLAUDE_RESULT_HELPER_MISSING' }
+        $resultLines = & py -3 -B $resultTool --log $claudeLog
+        if ($LASTEXITCODE -ne 0) { throw 'CLAUDE_RESULT_INSPECTION_FAILED' }
+        try {
+            $claudeResult = ($resultLines | Out-String) | ConvertFrom-Json -ErrorAction Stop
+        } catch {
+            throw 'CLAUDE_RESULT_SAFE_METADATA_UNREADABLE'
+        }
+        if ($claudeExit -ne 0 -or $claudeResult.verified_success -ne $true) {
+            # Never mistake subtype=success or exit code=0 for an actual
+            # successful agent run when Claude reports is_error=true.
+            $class = [string]$claudeResult.error_class
+            if ($class -notmatch '^[A-Z_]{1,60}
+        $expectedSource = Join-Path $worktree 'noemaforge\src\windows_toolproxy_ipc.py'
+        $expectedTest = Join-Path $worktree 'noemaforge\tests\test_windows_native_toolproxy_ipc.py'
+        if (!(Test-Path -LiteralPath $expectedSource) -or !(Test-Path -LiteralPath $expectedTest)) {
+            throw 'EXPECTED_ADAPTER_OR_TEST_MISSING'
+        }
+        $newFiles = @(git -C $worktree ls-files --others --exclude-standard)
+        if ($LASTEXITCODE -ne 0) { throw 'UNTRACKED_FILES_UNAVAILABLE' }
+        foreach ($newFile in $newFiles) {
+            & git -C $worktree add -N -- $newFile
+            if ($LASTEXITCODE -ne 0) { throw ('INTENT_TO_ADD_FAILED: ' + $newFile) }
+        }
+        RunWindowsTests (Join-Path $evidence ('tests-' + $round + '.log'))
+        $reviewFile = Join-Path $evidence ('codex-review-' + $round + '.md')
+        $reviewPrompt = 'Independent security review of current UNCOMMITTED diff against HEAD. Read AGENTS.md and noemaforge/configs/windows-native-code-map.json. Give first line exactly Verdict: PASS or Verdict: FAIL, then Blocking Issues and Tests. Must remain fail-closed: no real ToolProxy handler, ACL/epoch/lease/sandbox assertions, models or host subprocess.'
+        $report.codex_calls_attempted++
+        SaveReport
+        $diffStat = Join-Path $evidence ('diff-' + $round + '.stat')
+        & git -C $worktree diff --stat HEAD *> $diffStat
+        if ($LASTEXITCODE -ne 0) { throw 'DIFF_STAT_FAILED' }
+        $codexLog = Join-Path $evidence ('codex-' + $round + '.log')
+        $codexArgs = @('exec','--sandbox','read-only','--output-last-message',$reviewFile,$reviewPrompt)
+        if ((Invoke-LoggedNative -Command 'codex' -Arguments $codexArgs -LogPath $codexLog) -ne 0 -or
+            !(Test-Path -LiteralPath $reviewFile)) {
+            throw 'CODEX_REVIEW_FAILED'
+        }
+        $review = Get-Content -LiteralPath $reviewFile -Raw
+        $verdict = if ($review -match '(?mi)^Verdict:\s*PASS\s*$') { 'PASS' } else { 'FAIL_OR_UNKNOWN' }
+        $report.rounds += [ordered]@{ round = $round; native_windows_tests = 'PASS'; codex_advisory = $verdict }
+        SaveReport
+        if ($verdict -eq 'PASS') { break }
+        $prompt = 'Revise the bounded adapter ONLY to address these blocking Codex findings. Preserve ALL restrictions and allowed file paths. Review: ' + $review.Substring(0, [Math]::Min(12000,$review.Length))
+    }
+    $report.status = if ($verdict -eq 'PASS') { 'LAB_CODEX_ADVISORY_PASS_NOT_NATIVE_ATTESTED' } else { 'LAB_REVIEW_BLOCKED' }
+    SaveReport
+    Write-Host ('NW_WINDOWS_AGENT_LANE_FINISHED: report=' + $reportPath)
+    Write-Host ('WORKTREE=' + $worktree)
+    Write-Host 'No automatic commit, push, merge, release or NWEV21 native model calls.'
+}
+catch {
+    $report.status = 'BLOCKED'
+    $report['error'] = $_.Exception.Message
+    SaveReport
+    Write-Host ('NW_WINDOWS_AGENT_LANE_BLOCKED: ' + $_.Exception.Message)
+    # This never invokes models, writes source or leaks raw agent logs.
+    if ($report.claude_calls_attempted -gt 0) {
+        $inspector = Join-Path $PSScriptRoot 'Inspect-NW-Windows-AgentRun.ps1'
+        if (Test-Path -LiteralPath $inspector -PathType Leaf) {
+            try {
+                & $inspector -RunId $stamp -SkipCliProbe
+            } catch {
+                Write-Host 'RUN_INSPECTION_UNAVAILABLE: use preserved evidence directory'
+            }
+        }
+    }
+    throw
+}
+finally {
+    if ($inWorktree) { Pop-Location }
+}
+) { $class = 'UNKNOWN' }
+            throw ('CLAUDE_FAILED_ROUND_' + $round + ': ' + $class)
         }
         CheckAgentChanges
         $expectedSource = Join-Path $worktree 'noemaforge\src\windows_toolproxy_ipc.py'
