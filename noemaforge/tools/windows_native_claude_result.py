@@ -47,29 +47,74 @@ def _number(value: Any, *, min_value: float = 0, max_value: float = 1e9) -> int 
     return value
 
 
-def _get_result(text: str) -> dict[str, Any] | None:
-    """Extract ONLY a complete top-level Claude 'result' object.
+def _is_result_envelope(value: Any) -> bool:
+    return isinstance(value, dict) and value.get("type") == "result"
 
-    stdout may contain Windows PowerShell native-stderr prefixes; ignore those.
-    Do not infer success from a nested tool_result or a bare regex on raw text.
+
+def _get_result(text: str) -> tuple[dict[str, Any] | None, str]:
+    """Recover a top-level result without assuming JSON dictionary key order.
+
+    Recovery modes must never be treated as proof of provider success. In
+    particular, Windows PowerShell 5.1 Out-File can insert soft line wraps.
     """
-    matches = list(_RESULT_PREFIX.finditer(text))
-    for match in reversed(matches[-80:]):
+    stripped = text.lstrip("\ufeff \r\n\t")
+    try:
+        whole = json.loads(stripped)
+    except (ValueError, json.JSONDecodeError):
+        whole = None
+    if _is_result_envelope(whole):
+        return whole, "COMPLETE_JSON"
+
+    # Claude --output-format stream-json and noisy CLI logs can contain
+    # multiple complete top-level JSON objects, one per line.
+    matches: list[dict[str, Any]] = []
+    for line in text.splitlines():
         try:
-            candidate, _ = _DECODER.raw_decode(text[match.start():])
+            frame = json.loads(line.lstrip("\ufeff \r\n\t"))
         except (ValueError, json.JSONDecodeError):
             continue
-        if isinstance(candidate, dict) and candidate.get("type") == "result":
-            return candidate
-    return None
+        if _is_result_envelope(frame):
+            matches.append(frame)
+    if matches:
+        return matches[-1], "JSON_LINES"
+
+    # Native stderr can prepend non-JSON material. Locate complete result
+    # objects in that case, but do not grant success from embedded objects.
+    candidates: list[dict[str, Any]] = []
+    for opening in list(re.finditer(r"\{", text))[-1024:]:
+        try:
+            frame, _ = _DECODER.raw_decode(text[opening.start():])
+        except (ValueError, json.JSONDecodeError):
+            continue
+        if _is_result_envelope(frame):
+            candidates.append(frame)
+    if candidates:
+        return candidates[-1], "EMBEDDED_JSON_UNTRUSTED"
+
+    # Conservative salvage for *old* WinPS 5.1 Out-File wrapped stdout.
+    # Never promote a recovered envelope to successful implementation.
+    if len(text) <= 100000:
+        joined = "".join(text.splitlines()).lstrip("\ufeff \r\n\t")
+        try:
+            salvaged = json.loads(joined)
+        except (ValueError, json.JSONDecodeError):
+            salvaged = None
+        if _is_result_envelope(salvaged):
+            return salvaged, "REFLOWED_JSON_UNTRUSTED"
+    return None, "UNPARSEABLE"
 
 
 def classify(text: str, *, log_bytes: int | None = None) -> dict[str, Any]:
-    payload = _get_result(text)
+    payload, parse_mode = _get_result(text)
     report: dict[str, Any] = {
         "apiVersion": API,
         "type": "CLAUDE_PRINT_RESULT",
         "result_present": payload is not None,
+        "parse_mode": parse_mode,
+        "log_lines": len(text.splitlines()),
+        "has_type_result_marker": bool(re.search(r'"type"\s*:\s*"result"', text)),
+        "has_is_error_marker": bool(re.search(r'"is_error"\s*:', text)),
+        "has_subtype_marker": bool(re.search(r'"subtype"\s*:', text)),
         "subtype": None,
         "is_error": None,
         "verified_success": False,
@@ -123,11 +168,13 @@ def classify(text: str, *, log_bytes: int | None = None) -> dict[str, Any]:
             pieces.append(value[:2000])
     text_to_classify = "\n".join(pieces)
     report["contradictory_success_envelope"] = subtype == "success" and is_error is True
-    if is_error is False and subtype == "success":
+    if is_error is False and subtype == "success" and parse_mode in {"COMPLETE_JSON", "JSON_LINES"}:
         report["verified_success"] = True
         report["error_class"] = "NONE"
     else:
-        report["error_class"] = "CLAUDE_REPORTED_ERROR" if is_error is True else "INCOMPLETE_OR_UNKNOWN_RESULT"
+        report["error_class"] = ("CLAUDE_REPORTED_ERROR" if is_error is True else
+                                 "UNTRUSTED_RECOVERED_RESULT" if is_error is False and subtype == "success" else
+                                 "INCOMPLETE_OR_UNKNOWN_RESULT")
         for name, expression in _TAGS:
             if re.search(expression, text_to_classify, re.I):
                 report["error_class"] = name
