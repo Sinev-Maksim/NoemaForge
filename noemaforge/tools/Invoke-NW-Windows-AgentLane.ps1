@@ -104,7 +104,10 @@ try {
         throw 'CLAUDE_CLI_HELP_UNAVAILABLE'
     }
     $helpText = Get-Content -LiteralPath $helpLog -Raw
-    foreach ($requiredFlag in @('--restricted','--permission-prompts','--max-budget-usd','--permission-mode','--tools','--max-turns','--output-format')) {
+    # claude --help intentionally omits some documented -p flags (notably
+    # --max-turns). Do not fail a valid and bounded CLI based only on help text.
+    # Keep --max-turns in the invocation: it is an official print-mode limit.
+    foreach ($requiredFlag in @('--restricted','--permission-prompts','--max-budget-usd','--permission-mode','--tools','--output-format')) {
         if ($helpText.IndexOf($requiredFlag,[StringComparison]::OrdinalIgnoreCase) -lt 0) {
             throw ('CLAUDE_CLI_UNSUPPORTED_REQUIRED_FLAG: ' + $requiredFlag)
         }
