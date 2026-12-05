@@ -70,7 +70,13 @@ A directory `codex-review-attempt-999d8ef3e9e64c329623f669fbf4185c` was created 
 
 **Skill correction:** Avoid piecemeal multi-line PowerShell console blocks for paid calls. Provide a complete versioned `.ps1` file with default inspect-only, explicit authorization for each new reviewer attempt, preserved immutable original logs/hashes, and independent attempt directory. Never let a syntactically valid model name or review shell exit prove successful review without a real verdict and post-hash check. No NF-native gate or release promotion.
 
-## Current deployment and security boundaries
+## Current deployment and security boundaries## 2026-12-05 Codex Command Center confirms inactive, while blanket process gate blocks
+
+**VERIFIED_OPERATOR_OUTPUT:** Codex CLI v0.174.0 Agent Command Center showed `All 12`, `Needs you 0`, `Working 0`, `Ready 0`, `Inactive 12`, including two historically submitted reviewer tasks shown as Inactive. It displayed `GPT-6.2-Astra default`, but that UI label alone is not proof of a successful unattended `codex exec --model gpt-6.2-astra`. Two background codex.exe processes may persist with no active agent tasks. Therefore the standalone recovery script's blanket `Get-Process -Name codex` gate was **overconservative**, rather than evidence of ongoing review. No reviewed verdict or newly authorized model call has happened.
+
+**Proposed recovery script improvement:** default remains inspect-only; when codex.exe exists but Command Center has been manually verified as all inactive, require an additional explicit switch and fresh attestation before the **separate** one-call review approval; reject observable `exec` or `resume` process, detect new PIDs before call, write a unique reserved attempt before invocation, preserve previous attempts and code fingerprints. Never silently remove process checks, kill processes, or claim isolated sandbox. Review/release remain blocked until external evidence is available.
+
+
 
 - Night Watch/NWEV21 prepared run `NWEV21-20261123T130839Z-2100f6c96` remains `PREPARED_INTEGRATION_BLOCKED`, `model_calls_authorized=0` and `release=BLOCKED`. Windows IPC smoke/CI never constitutes native target E2E or privileged ToolProxy security evidence.
 - Windows transport [draft PR #357](https://github.com/Sinev-Maksim/NoemaForge/pull/357); external Claude/Codex dev lane [draft PR #361](https://github.com/Sinev-Maksim/NoemaForge/pull/361); task [#360](https://github.com/Sinev-Maksim/NoemaForge/issues/360). A separate Admin GUI route-inventory quality regression is tracked in [#362](https://github.com/Sinev-Maksim/NoemaForge/issues/362); Windows job PASS does not waive overall Premerge FAIL.
