@@ -24,6 +24,8 @@ The checkpoint returns one of:
 - `CANDIDATE_ADVISORY_PASS_TESTS_NOT_EXECUTED`: handled separately by the independent reviewer; not a native Windows test or release PASS.
 - `BLOCKED_GLOBAL_DECISION`: any architectural/scope/permissions/cost boundary requires an owner decision, irrespective of progress.
 
+**Immediate anti-loop checks:** After every independently attested failure, reject a previously seen two-file source fingerprint or identical reviewer SHA, even if the next triple boundary is not yet due. Separately apply the four-consecutive-stagnant-attempt limit immediately rather than waiting until the next third-round checkpoint. These checks do not automatically retry, reset a task identity, or authorize model calls.
+
 At 3, 6, 9, ... the decision is saved as an immutable checkpoint with round count, reviewer and file fingerprints, reason, stagnant stable-task count, and `authorizes_additional_provider_calls=false`. A successful checkpoint is necessary but **not sufficient** to execute the next round. No unlimited recursion; the outer operator-approved provider-call cap remains enforced independently.
 
 ## Application to existing Windows AF_PIPE external run
@@ -31,7 +33,7 @@ At 3, 6, 9, ... the decision is saved as an immutable checkpoint with round coun
 - Original run `20261204T183722`; preserved SHA `899b5dfc55f1911aa4a8094db9cff6f5e60fce54`.
 - First 3 independent fail reviews: blockers **6 → 5 → 4**, with verified digests `50f8b5d2...`, `56e0de34...`, `79652cbe...`; two allowed Python source/test paths changed per round and owner triage reported `FINAL_REVIEW_CHAIN=VERIFIED_3_OF_3`. This yields only **provisional progress**, not advisory PASS or verified native tests.
 - The owner separately authorized at most **2 additional Claude+Codex rounds**, Claude CLI estimated **$3 per round / $6 new cap** (Codex dollar cost unknown). This approval **has not been expanded by the new checkpoint policy**; a sixth call or further triplet requires a new scoped authorization.
-- New standalone continuation controller variant `NW-Continue-Repair-v2.py`, SHA256 `092d1e0090acc6ce58e9a889246d8c0b946245c98f83068cbab9c09b5bff7400`, contains an integrated fail-closed read-only 3-round gate before the fourth call and reusable 6/9/etc validator. Its simulated-provider test artifact SHA256 `afb6f41a3488672435907e4959631c889451f7ad165c1bb1f6e90768ad71d506`. **37/37 local offline tests PASS**, `py_compile` and internal `--selftest` PASS. **No Windows live execution; no new model call from this preparation.** These two large files are delivered as conversation artifacts and are **NOT_PERSISTED as source code in the repository** at the time this note is written; do not claim a GitHub code change from this documentation-only commit.
+- New standalone continuation controller variant `NW-Continue-Repair-v2.py`, SHA256 `8bf5072b52e921874bf24ffc0417a2aee59c56b1965b887bf8362d250029af3d`, contains an integrated fail-closed read-only 3-round gate before the fourth call and reusable 6/9/etc validator. Its simulated-provider test artifact SHA256 `1b5caabe4882f4524ce97639fc962ba28b03d2afdd8806105cb784c14b6c7f62`. **39/39 local offline tests PASS**, `py_compile` and internal `--selftest` PASS. **No Windows live execution; no new model call from this preparation.** These two large files are delivered as conversation artifacts and are **NOT_PERSISTED as source code in the repository** at the time this note is written; do not claim a GitHub code change from this documentation-only commit.
 
 ## Safety and non-goals
 
