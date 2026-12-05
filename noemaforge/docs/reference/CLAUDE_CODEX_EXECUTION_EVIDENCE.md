@@ -76,6 +76,16 @@ A directory `codex-review-attempt-999d8ef3e9e64c329623f669fbf4185c` was created 
 
 **Consequence:** The earlier `gpt-5.5 MODEL_NOT_FOUND` blocked attempts remain historical. The model access and Codex process succeeded **for this explicit attempt**, but the independent code review returned **FAIL** (not PASS). The actual local `verdict.md` contents and blocker-by-file evidence have **not** been supplied, so do not infer, rank, repair or assert any particular code defect. No generated tests, target Win32 isolation/ACL acceptance, merge or NF-native model calls were attested. Next action is operator read-only extraction of `verdict.md` (redact sensitive values before any public repo write), map findings to minimal patches, and separately approve any new Claude or Codex call. The external reviewer verdict is `ADVISORY_FAIL_BLOCKERS_REMAIN`; release and NF-native security gates remain `BLOCKED`.
 
+## 2026-12-05 bounded autonomous repair controller: proposed external lab, not yet Windows-executed
+
+**USER_DIRECTIVE:** Owner requests automatic Claude implementer -> independent Codex reviewer repair until final acceptance or an architectural/budget decision, without inter-round manual interventions. An initial Codex advisory FAIL on saved partial run `20261204T183722` is available only in the owner's private local evidence `codex-review-attempt-7eb2a3fe997143dfbf916ca1f23c335b`.
+
+**SOURCE_PRESENT / VERIFIED_GITHUB_READBACK:** Draft [PR #365](https://github.com/Sinev-Maksim/NoemaForge/pull/365) head `4ec142180359ff7ed5b86482afc27ead80c40e48`, base `nw/windows-native-agent-lane-20261204` @ `8331186`, contains `noemaforge/tools/windows_native_autonomous_repair.py` and `noemaforge/tests/test_windows_native_autonomous_repair_controller.py`. Local one-file download `NW-Autonomous-Repair.py` SHA256 `8a3d2273a9584854bcf1851d8735972d6c4b124fc5ee7e57392f3230c60cec55`. Source bytes were read back from GitHub after saving.
+
+**LAB-CONTRACT:** default inspect only, explicit local `--run` up to 3 consecutive Claude edit + 3 Codex read-only reviewer calls, model `gpt-6.2-astra` with `xhigh`, Claude client-estimated `$3`/round and `$9` total (not a billing guarantee, excludes Codex costs), fixed SHA & original FAIL/fingerprints, 2-file allowlist, broader worktree hash inventory including ignored paths, conservative trusted AST inspector, per-call atomic local evidence, no blind replay on uncertain provider outcome, no generated test execution on unattested Windows sandbox. Stops on advisory PASS/limit/failure; does **not** commit, merge, release or change NF-native authorization.
+
+**OFFLINE VERIFIED ONLY:** `py_compile` PASS, internal selftest PASS, **5/5 fake-provider E2E** PASS under the repository layout (one-round PASS, bounded three-round FAIL, unsafe extra file, no diff, inspect-only). No provider calls originated from preparation, no Windows live controller execution has been observed. No CI or native target acceptance claim. Distinguish readiness for owner local one-time launch from actual run start and model billing. Preserve all prior evidence.
+
 ## Current deployment and security boundaries
 
 ## 2026-12-05 Codex Command Center confirms inactive, while blanket process gate blocks
