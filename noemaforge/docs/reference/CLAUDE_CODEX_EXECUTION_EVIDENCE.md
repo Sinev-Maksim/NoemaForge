@@ -99,6 +99,14 @@ The sequence occurred **three times** and ended `STATUS=MAX_ROUNDS_REACHED`, `ST
 
 **Read-only triage prepared for owner Windows host (NOT EXECUTED THERE):** local `NW-Repair-Triage.py` SHA256 `1da538de5b8028dbedb18a2cdfe21cb49fa64f8b1401a4d2fab48f2655fe05f3`; validates previous terminal state, all three review attestations and SHA256, prints summary and opt-in `--findings` full local reviews. Local `py_compile` and positive/tampered-evidence simulated fixtures PASS. Never interprets review text as executable instructions. Last reviewer findings must be inspected to decide whether two-file scope suffices, not presumed.
 
+## 2026-12-05 verified private read-only triage: 6 → 5 → 4 blocking findings
+
+**VERIFIED_OPERATOR_OUTPUT:** Owner ran `NW-Repair-Triage.py --findings` after the finite 3×Claude/3×Codex external Windows loop. State `MAX_ROUNDS_REACHED`, `FINAL_REVIEW_CHAIN=VERIFIED_3_OF_3`, Claude CLI estimated cumulative `USD 3.7982386` (not a billing statement), `GENERATED_TESTS_EXECUTED=false`, `release=BLOCKED`. Fingerprints: round 1 `50f8b5d2c253a0435cc3dd6ede48c1c6dd6903ddebe993212f4e582389672d8d` (6 blocking findings), round 2 `56e0de3423f955fa9d22d50040728fb4db958469f4c01853ef06e6f81acffee2` (5), round 3 `79652cbe7f5e71224a20513d8dfff74a0f9c292ac7598c6b25ed03e484b09b47` (4). These counts should not be misread as four resolved or unresolved *same* items across rounds.
+
+Round-3 blockers, sanitized: (1) `stop()` may race listener `accept()` over queued/extracted Windows pipe handles; ownership and `clean` accounting flawed; (2) typed deny/error validation does not bind to outbound `exec.run` action/actual `stream_id`, so contradictory rejection reasons pass; (3) huge Python `int`/mutable `authkey` may allocate before frame/deadline guards; (4) inbound JSON decoder has inconsistent depth/finite-number policy, including exponent overflow (e.g. `1e10000`). Existing review says authorization stays `False` and privileged dispatch absent, but no real Windows runtime tests, DACL/identity or native sandbox acceptance exists.
+
+**Persisted technical change pack:** `noemaforge/docs/reference/NW_WINDOWS_IPC_REPAIR_HANDOFF_20261205.md` in Draft [PR #365](https://github.com/Sinev-Maksim/NoemaForge/pull/365) commit `dc0f3cb609c0314f53c165f559c4d661e0745dcc`, GitHub readback PASS. It supplies explicit B1–B4 acceptance criteria / negative regressions, two-file allowlist, prior-ledger verification, and no new provider calls before a **new owner global budget decision**. Proposed additional bound (NOT YET APPROVED): 2 sequential Claude + 2 Codex rounds, Claude client estimated $3/round / $6 cap, Codex cost unknown; preserve existing 3/3 call evidence and stop on unknown outcome. No blind original `--run` repetition.
+
 ## Current deployment and security boundaries
 
 ## 2026-12-05 Codex Command Center confirms inactive, while blanket process gate blocks
