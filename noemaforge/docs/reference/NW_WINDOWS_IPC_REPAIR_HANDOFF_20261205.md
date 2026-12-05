@@ -41,6 +41,16 @@ For Python `int`, conversion to decimal before a size limit can cost unbounded r
 
 **Negative regression:** `1e10000`, `-1e10000`, `NaN`, `Infinity`, deeply nested `args`, and otherwise valid bounded JSON. Keep protocol framing and existing reject response stable.
 
+## Owner authorization 2026-12-05 — specific additional external lab budget
+
+**OWNER_DECISION / NEW AUTHORIZATION:** Continue from the **last** attested FAIL of the completed 3+3 loop (round-3 review SHA256 `79652cbe7f5e71224a20513d8dfff74a0f9c292ac7598c6b25ed03e484b09b47`). Up to **two more sequential Claude implementation + independent Codex review calls**, no intermediate operator confirmations; new estimated Claude cap **USD 6 total, USD 3 per round** (client estimates, not guaranteed billing); reviewer `gpt-6.2-astra` with `xhigh`, Codex dollar cost unknown. No added file scope, generated tests execution, merge, or release. The owner participates only for final candidate or genuinely global decisions. This does **not** authorize NF-native model calls, privileged APIs, sandbox bypass, architecture expansion or release.
+
+**PREPARED, NOT WINDOWS-RUN:** A standalone local `NW-Continue-Repair.py` has been prepared as a ChatGPT downloadable artifact, SHA256 `fefeafe85f641b6887f1b06b9970c3208df87e2faf04d52b8c09671dc0c3b51b`, alongside standalone offline test `test_nw_continue_repair_offline.py` SHA256 `391314fbe70736100b37ee49ab2cdf155b8e7910c0b604a6be11db0eb185a161`. Python bytecode compile PASS; native controller `--selftest` PASS; **17/17 fake-provider/offline scenario tests PASS**. These source and test artifacts have **NOT** been committed into this GitHub branch; only this owner decision and contract are persisted here. Do not claim code is source-present in GitHub or that Windows runtime was executed.
+
+The continuation must attest all three predecessor `state.json` rounds, manifests, prior review hashes, full current worktree inventory, two-file SHA256 lineage, `MAX_ROUNDS_REACHED` stop, total prior 3+3 calls, and no active reviewer `exec`/ `resume` process before a *single* authorized local `--run`. It must reserve a permanent non-reusable authorization claim before any new provider call, save per-call attempt state before dispatch, and fail closed on unknown provider outcome or scope divergence. New reviewer output must cover B1–B4 individually and explicitly indicate `GLOBAL_DECISION: REQUIRED` / `NOT_REQUIRED`; a global decision stops unused rounds.
+
+Completion means **advisory-only candidate**, never live Windows/OS sandbox acceptance. A checked out or downloaded script is not itself proof of safety: model-directed file edits are **monitored and rejected after the call**, not prevented by a certified OS sandbox; generated code/tests remain unexecuted.
+
 ## Next bounded iteration design — awaiting owner's renewed budget
 
 1. **Preflight / no model calls:** verify original source SHA, existing clean diagnostic checkout, terminal previous `state.json` with exactly 3 attested review results and matched SHA256; inspect the original private run worktree in-place; inventory and fingerprint exactly two modified files plus all other files and paths. Never re-run `prepare` or overwrite any previous review. Confirm no active implementer/reviewer calls; do not infer idleness from process-name presence.
