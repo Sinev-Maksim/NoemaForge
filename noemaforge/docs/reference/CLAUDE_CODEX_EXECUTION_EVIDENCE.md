@@ -70,7 +70,15 @@ A directory `codex-review-attempt-999d8ef3e9e64c329623f669fbf4185c` was created 
 
 **Skill correction:** Avoid piecemeal multi-line PowerShell console blocks for paid calls. Provide a complete versioned `.ps1` file with default inspect-only, explicit authorization for each new reviewer attempt, preserved immutable original logs/hashes, and independent attempt directory. Never let a syntactically valid model name or review shell exit prove successful review without a real verdict and post-hash check. No NF-native gate or release promotion.
 
-## Current deployment and security boundaries## 2026-12-05 Codex Command Center confirms inactive, while blanket process gate blocks
+## 2026-12-05 verified operator recovery — review verdict FAIL, not CLI failure
+
+**VERIFIED_OPERATOR_OUTPUT:** The owner ran local `NW-Resume-Codex-Review-v2.ps1 -Review -Model 'gpt-6.2-astra' -Effort 'xhigh' -ConfirmedAgentsInactive` after having independently seen Codex Command Center `Working=0/Needs you=0/Ready=0/Inactive=12`. The two explicit confirmations were `ALL_CODEX_TASKS_INACTIVE` and `AUTHORIZE_ONE_CODEX_REVIEW` for exactly one external provider call. Preflight emitted `PARTIAL_CODE_PRESERVED: 2 files, fixed SHA256, AST parse PASS` on source `899b5dfc55f1911aa4a8094db9cff6f5e60fce54`. Codex exec returned numeric `CODEX_EXIT=0`; wrapper parsed the independent advisory verdict `REVIEW_STATUS=ADVISORY_FAIL_BLOCKERS_REMAIN`. Separate immutable evidence path `C:\Users\sinev\AppData\Local\NoemaForge\agent-runs\20261204T183722\codex-review-attempt-7eb2a3fe997143dfbf916ca1f23c335b`. Operator output attests `SOURCE_PRESERVED; ORIGINAL_REVIEW_NOT_OVERWRITTEN; RELEASE_BLOCKED`.
+
+**Consequence:** The earlier `gpt-5.5 MODEL_NOT_FOUND` blocked attempts remain historical. The model access and Codex process succeeded **for this explicit attempt**, but the independent code review returned **FAIL** (not PASS). The actual local `verdict.md` contents and blocker-by-file evidence have **not** been supplied, so do not infer, rank, repair or assert any particular code defect. No generated tests, target Win32 isolation/ACL acceptance, merge or NF-native model calls were attested. Next action is operator read-only extraction of `verdict.md` (redact sensitive values before any public repo write), map findings to minimal patches, and separately approve any new Claude or Codex call. The external reviewer verdict is `ADVISORY_FAIL_BLOCKERS_REMAIN`; release and NF-native security gates remain `BLOCKED`.
+
+## Current deployment and security boundaries
+
+## 2026-12-05 Codex Command Center confirms inactive, while blanket process gate blocks
 
 **VERIFIED_OPERATOR_OUTPUT:** Codex CLI v0.174.0 Agent Command Center showed `All 12`, `Needs you 0`, `Working 0`, `Ready 0`, `Inactive 12`, including two historically submitted reviewer tasks shown as Inactive. It displayed `GPT-6.2-Astra default`, but that UI label alone is not proof of a successful unattended `codex exec --model gpt-6.2-astra`. Two background codex.exe processes may persist with no active agent tasks. Therefore the standalone recovery script's blanket `Get-Process -Name codex` gate was **overconservative**, rather than evidence of ongoing review. No reviewed verdict or newly authorized model call has happened.
 
