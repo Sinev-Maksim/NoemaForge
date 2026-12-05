@@ -8,34 +8,47 @@
     "approved_markdown_prefixes": [
       "noemaforge/docs/",
       "helpers/",
-      "prelaunch/"
+      "prelaunch/",
+      ".agents/skills/claude-codex-execution/",
+      ".claude/skills/claude-codex-execution/"
     ],
-    "allowed_root_markdown": ["CONTRIBUTING.md", "SECURITY.md", "Claude_stats.md"],
+    "allowed_root_markdown": [
+      "CONTRIBUTING.md",
+      "SECURITY.md",
+      "Claude_stats.md"
+    ],
     "allowed_docs_root_markdown": [
       "noemaforge/docs/README.md",
       "noemaforge/docs/Manifest.md",
       "noemaforge/docs/TODO.md"
     ],
     "allowed_package_root_markdown": [],
-    "legacy_root_markdown_patterns": ["AGENTS.md", "CLAUDE.md", "README.md", "context.md"],
+    "legacy_root_markdown_patterns": [
+      "AGENTS.md",
+      "CLAUDE.md",
+      "README.md",
+      "context.md"
+    ],
     "canonical_changelog_refs": [
       "noemaforge/docs/history/CHANGELOG.md"
     ],
-    "allowed_parallel_changelog_prefixes": ["noemaforge/docs/i18n/"],
+    "allowed_parallel_changelog_prefixes": [
+      "noemaforge/docs/i18n/"
+    ],
     "forbidden_markdown_prefixes": [
       "noemaforge/docs/source_reports/",
       "noemaforge/docs/research_sources/",
       "noemaforge/docs/research/",
       "noemaforge/docs/todo/",
       "noemaforge/docs/patches/",
-      "noemaforge/docs/pub\u006cic/",
-      "noemaforge/docs/wiki/pub\u006cic/"
+      "noemaforge/docs/public/",
+      "noemaforge/docs/wiki/public/"
     ],
     "forbidden_active_text": [
-      "BigBro\u002dBOS",
-      "docs/pub\u006cic",
-      "noemaforge/docs/pub\u006cic",
-      "OUT\u0044ATED"
+      "BigBro-BOS",
+      "docs/public",
+      "noemaforge/docs/public",
+      "OUTDATED"
     ],
     "required_canonical_files": [
       "noemaforge/docs/README.md",
@@ -130,4 +143,3 @@
     "noemaforge/docs/wiki/strict-markdown-placement-0.31.21.alpha.md"
   ]
 }
-
