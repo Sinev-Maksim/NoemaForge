@@ -86,6 +86,19 @@ A directory `codex-review-attempt-999d8ef3e9e64c329623f669fbf4185c` was created 
 
 **OFFLINE VERIFIED ONLY:** `py_compile` PASS, internal selftest PASS, **5/5 fake-provider E2E** PASS under the repository layout (one-round PASS, bounded three-round FAIL, unsafe extra file, no diff, inspect-only). No provider calls originated from preparation, no Windows live controller execution has been observed. No CI or native target acceptance claim. Distinguish readiness for owner local one-time launch from actual run start and model billing. Preserve all prior evidence.
 
+## 2026-12-05 Windows REAL autonomous bounded repair completed 3/3: no advisory PASS
+
+**VERIFIED_OPERATOR_OUTPUT:** Owner invoked `py -3 -B Downloads/NW-Autonomous-Repair.py --run` on native Windows after validating the external initial Codex advisory FAIL, initial reviewer fingerprint `5929cf5f9ae5adfebac129707c4562c0527fa1020b46981c9846f182c775f97c`. Console recorded exactly three sequences:
+
+- `CLAUDE_RESERVED → CLAUDE_RUNNING → CLAUDE_EXITED → CLAUDE_RESULT_VERIFIED → CLAUDE_PATCH_STATIC_VERIFIED`
+- `CODEX_REVIEW_RESERVED → CODEX_REVIEW_RUNNING → CODEX_EXITED → CODEX_REVIEW_ATTESTED`
+
+The sequence occurred **three times** and ended `STATUS=MAX_ROUNDS_REACHED`, `STOP: Max 3 Claude/Codex rounds reached; no automatic extra spending`. Private session evidence: `%LOCALAPPDATA%/NoemaForge/agent-runs/20261204T183722/auto-repair-9d4d7c89a2b4481b960b6b77b565a8c0`. Because the inspected controller stops on any advisory PASS, three rounds finishing at max prove **no accepted advisory PASS**, but the exact remaining findings and SHA of the final code are **not yet inspected**. This is a true user-executed Windows external CLI loop (not only offline mocks); **not** native NF Runtime, trusted test execution or deployment.
+
+**Do not retry `--run` blindly**. Original script pins old pre-modification file hashes and original first review; after three valid code edits those pins necessarily drift. A fresh call would need a new continuation controller with verified exact previous terminal ledger, final review SHA, final source hashes, and an independently approved **new cumulative** call/budget limit. The earlier finite approval was consumed. Owner's requested autonomy is fulfilled *within those bounds*; exhaustion is a **global/financial decision point**, so no model calls without refreshed authorization. Do not copy raw CLI logs or reviews into the public repo.
+
+**Read-only triage prepared for owner Windows host (NOT EXECUTED THERE):** local `NW-Repair-Triage.py` SHA256 `1da538de5b8028dbedb18a2cdfe21cb49fa64f8b1401a4d2fab48f2655fe05f3`; validates previous terminal state, all three review attestations and SHA256, prints summary and opt-in `--findings` full local reviews. Local `py_compile` and positive/tampered-evidence simulated fixtures PASS. Never interprets review text as executable instructions. Last reviewer findings must be inspected to decide whether two-file scope suffices, not presumed.
+
 ## Current deployment and security boundaries
 
 ## 2026-12-05 Codex Command Center confirms inactive, while blanket process gate blocks
