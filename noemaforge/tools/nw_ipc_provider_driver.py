@@ -21,6 +21,7 @@ import json
 import os
 import re
 import subprocess
+import stat
 import time
 from typing import Protocol
 
@@ -65,10 +66,12 @@ class PinnedSubprocessBackend:
     def __init__(self, *, argv_by_role, pinned_exe_sha256):
         self.argv = argv_by_role
         self.exe_hashes = pinned_exe_sha256
-        require(set(self.argv) == {'implementer', 'reviewer'}, 'CLI_ROLE_SET')
+        require(set(self.argv) == {'implementer', 'reviewer'} and
+                set(self.exe_hashes) == set(self.argv), 'CLI_ROLE_SET')
         for role, argv in self.argv.items():
             require(isinstance(argv, tuple) and len(argv) >= 2 and
-                    all(isinstance(x, str) and len(x) < 400 for x in argv) and
+                    all(isinstance(x, str) and 0 < len(x) < 400 and
+                        not any(c in x for c in ('\x00', '\r', '\n')) for x in argv) and
                     Path(argv[0]).is_absolute(), 'CLI_ARGV_NOT_FIXED')
             require(valid_sha(self.exe_hashes[role]), 'CLI_HASH_INVALID')
 
@@ -78,7 +81,9 @@ class PinnedSubprocessBackend:
         require(len(prompt.encode('utf-8')) <= MAX_PROMPT_BYTES, 'PROMPT_TOO_LARGE')
         exe = Path(self.argv[role][0]); require(exe.is_file() and not exe.is_symlink(), 'CLI_EXE_MISSING')
         require(sha256(exe.read_bytes()).hexdigest() == self.exe_hashes[role], 'CLI_EXE_HASH_CHANGED')
-        require(output.parent.is_dir() and not output.exists(), 'CLI_LOG_PATH_NOT_FRESH')
+        require(output.parent.is_dir() and not output.parent.is_symlink() and
+                not output.exists() and not output.is_symlink(), 'CLI_LOG_PATH_NOT_FRESH')
+        require(cwd.is_dir() and not cwd.is_symlink(), 'CLI_WORKSPACE_NOT_PLAIN_DIR')
         # The trusted broker must establish the sandbox before reaching here.
         # No shell=True, no string command, no credentials in argv.
         timed = False; exit_code = -1
@@ -115,6 +120,11 @@ def parse_review(text: str) -> tuple[str, str, list[str]]:
     verdict = m.group(1)
     globals_ = [x.group(1) for ln in lines if (x := re.fullmatch(r'GLOBAL_DECISION:\s*(NOT_REQUIRED|REQUIRED)\s*', ln))]
     require(len(globals_) == 1, 'REVIEW_GLOBAL_DECISION_INVALID')
+    # The final nonempty line must be the one and only global decision.
+    # Otherwise an adversarial report could bury a valid marker and finish
+    # with a contradictory or unreviewed decision after the apparent verdict.
+    require(lines[-1].strip() == 'GLOBAL_DECISION: ' + globals_[0],
+            'REVIEW_GLOBAL_DECISION_NOT_FINAL')
     d = {}
     pattern = re.compile(r'^\s*(?:[-*]\s*)?(?:\*\*)?(B[1-4]):\s*(blocking|resolved|untested)\b', re.I)
     for ln in lines:
@@ -148,9 +158,41 @@ def statically_validate(worktree: Path, baseline_test_sha256: str, expected_sour
     return sha256(source.read_bytes()).hexdigest()
 
 
+def bounded_regular_hash(target: Path, remaining_bytes: int) -> tuple[str, int]:
+    """Stream hash a regular file, bound size, detect replacement during read.
+
+    This is a pre/post integrity canary, NOT a filesystem isolation control.
+    """
+    info = target.lstat()
+    require(stat.S_ISREG(info.st_mode) and not target.is_symlink() and
+            not getattr(target, 'is_junction', lambda: False)(),
+            'WORKTREE_FILE_NOT_REGULAR')
+    require(0 <= info.st_size <= remaining_bytes, 'WORKTREE_RESOURCE_CAP')
+    h = sha256(); length = 0
+    with target.open('rb') as stream:
+        opened = os.fstat(stream.fileno())
+        require((opened.st_dev, opened.st_ino, opened.st_size) ==
+                (info.st_dev, info.st_ino, info.st_size),
+                'WORKTREE_FILE_CHANGED_DURING_OPEN')
+        for block in iter(lambda: stream.read(65536), b''):
+            length += len(block)
+            require(length <= remaining_bytes, 'WORKTREE_RESOURCE_CAP')
+            h.update(block)
+        after = os.fstat(stream.fileno())
+    updated = target.lstat()
+    require(length == info.st_size and
+            (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) ==
+            (updated.st_dev, updated.st_ino, updated.st_size, updated.st_mtime_ns) and
+            (after.st_dev, after.st_ino, after.st_size) ==
+            (info.st_dev, info.st_ino, info.st_size),
+            'WORKTREE_FILE_CHANGED_DURING_HASH')
+    return h.hexdigest(), length
+
+
 def exact_inventory(root: Path) -> dict[str, str]:
     """Independent whole-worktree hash snapshot, including ignored files.
 
+    Streaming and stat checks avoid unbounded read_bytes allocations.
     This is not a security sandbox: it detects unauthorized mutations AFTER
     they happened, so it must run inside independently attested containment.
     """
@@ -166,11 +208,10 @@ def exact_inventory(root: Path) -> dict[str, str]:
                     'WORKTREE_DIRECTORY_LINK')
         for file in sorted(files):
             target = parent / file
-            require(target.is_file() and not target.is_symlink(), 'WORKTREE_FILE_LINK')
-            require(not getattr(target, 'is_junction', lambda: False)(), 'WORKTREE_FILE_JUNCTION')
-            total_bytes += target.stat().st_size
-            require(len(result) < 12000 and total_bytes <= 500_000_000, 'WORKTREE_RESOURCE_CAP')
-            result[target.relative_to(root).as_posix()] = sha256(target.read_bytes()).hexdigest()
+            require(len(result) < 12000, 'WORKTREE_RESOURCE_CAP')
+            fingerprint, read_len = bounded_regular_hash(target, 500_000_000 - total_bytes)
+            total_bytes += read_len
+            result[target.relative_to(root).as_posix()] = fingerprint
     return result
 
 
@@ -215,11 +256,34 @@ class RoundDriver:
         self.backend = backend
         self.permits = permits if permits is not None else DenyByDefaultPermits()
 
-    def _reserve_locked(self, state, *, grant_id, call_id, role, cap):
+    @staticmethod
+    def _preflight_full_round_budget(state, *, task_id, grant_id,
+                                     implementer_cap, reviewer_cap):
+        """Reserve capacity for BOTH calls before spending the first call.
+
+        Conservative planning only: this is not authenticated owner approval.
+        The role-specific reservation is still fsync'd immediately before its
+        provider call, and a trusted broker must enforce the genuine spend cap.
+        """
+        require(grant_id in state['grants'], 'UNKNOWN_GRANT')
+        grant = state['grants'][grant_id]
+        require(grant['work_item_id'] == task_id, 'GRANT_TASK_MISMATCH')
+        require(not any(c['outcome'] in ('UNKNOWN_RESERVED', 'UNKNOWN')
+                        for c in state['calls'].values()),
+                'UNKNOWN_PRIOR_PROVIDER_RESULT')
+        require(grant['calls_used']['implementer'] < grant['max_implementer_calls'] and
+                grant['calls_used']['reviewer'] < grant['max_reviewer_calls'],
+                'ROUND_REQUIRES_BOTH_ROLE_CALLS')
+        require(as_money(grant['estimated_usd_used']) + as_money(implementer_cap) +
+                as_money(reviewer_cap) <= as_money(grant['max_estimated_usd']),
+                'ROUND_COMBINED_USD_BUDGET')
+
+    def _reserve_locked(self, state, *, task_id, grant_id, call_id, role, cap):
         valid_id(call_id)
         require(grant_id in state['grants'], 'UNKNOWN_GRANT')
         grant = state['grants'][grant_id]
-        require(grant['work_item_id'] in state['tasks'], 'GRANT_TASK_INVALID')
+        require(grant['work_item_id'] == task_id and task_id in state['tasks'],
+                'GRANT_TASK_MISMATCH')
         require(call_id not in state['calls'], 'CALL_ID_REPLAY')
         require(not any(c['outcome'] in ('UNKNOWN_RESERVED', 'UNKNOWN') for c in state['calls'].values()),
                 'UNKNOWN_PRIOR_PROVIDER_RESULT')
@@ -266,6 +330,9 @@ class RoundDriver:
                     'MISSING_PRIOR_SAVED_HANDOFF')
             require(task['status'] in {'PENDING', 'PAUSED_RESOURCE', 'RUNNING', 'PROGRESS_EVIDENCED'},
                     'TASK_NOT_ELIGIBLE')
+            self._preflight_full_round_budget(before, task_id=task_id,
+                grant_id=grant_id, implementer_cap=implementer_cap,
+                reviewer_cap=reviewer_cap)
             # Genuine host and owner authority MUST be separate from a JSON
             # flag, previous 1+1 authorization, or user-supplied receipt.
             self.permits.check(task_id=task_id, grant_id=grant_id,
@@ -282,16 +349,20 @@ class RoundDriver:
                     and base_test_sha == FILE_HASHES[TEST], 'IPC_SOURCE_LINEAGE_OR_TEST_SHA_DRIFT')
             require(not (output_dir / (call_ids[0]+'.log')).exists() and
                     not (output_dir / (call_ids[1]+'.log')).exists(), 'REPLAY_OUTPUT')
-            self._reserve_locked(before, grant_id=grant_id, call_id=call_ids[0],
+            self._reserve_locked(before, task_id=task_id, grant_id=grant_id, call_id=call_ids[0],
                                  role='implementer', cap=implementer_cap)
             # The first network model call can only occur AFTER durable reserve.
             receipt = self.backend.call(role='implementer', prompt=prompt,
                        cwd=workspace, output=output_dir/(call_ids[0]+'.log'), timeout_sec=timeout_sec)
+            require(type(receipt) is ProviderReceipt and type(receipt.timed_out) is bool and
+                    type(receipt.exit_code) is int, 'IMPLEMENTER_RECEIPT_SCHEMA')
             require(receipt.role == 'implementer' and not receipt.timed_out and receipt.exit_code == 0,
                     'IMPLEMENTER_OUTCOME_UNKNOWN_NO_RETRY')
-            require(valid_sha(receipt.output_sha256) == sha256(
-                (output_dir/(call_ids[0]+'.log')).read_bytes()).hexdigest(),
-                'IMPLEMENTER_LOG_SHA_CHANGED')
+            impl_log = output_dir/(call_ids[0]+'.log')
+            require(impl_log.is_file() and not impl_log.is_symlink() and
+                    impl_log.stat().st_size <= MAX_LOG_BYTES, 'IMPLEMENTER_LOG_INVALID_OR_TOO_LARGE')
+            require(valid_sha(receipt.output_sha256) == sha256(impl_log.read_bytes()).hexdigest(),
+                    'IMPLEMENTER_LOG_SHA_CHANGED')
             require(receipt.estimated_usd is not None, 'IMPLEMENTER_USAGE_UNVERIFIED_NO_RETRY')
             require(as_money(receipt.estimated_usd) <= as_money(implementer_cap), 'IMPLEMENTER_CHARGE_OVER_CAP')
             source_after = statically_validate(workspace, base_test_sha, source_rel, test_rel)
@@ -302,16 +373,38 @@ class RoundDriver:
                                             'estimated_usd': receipt.estimated_usd})
             # No generated-code test execution on unattested Windows sandbox.
             state = self.s.state()
-            self._reserve_locked(state, grant_id=grant_id, call_id=call_ids[1],
+            self._reserve_locked(state, task_id=task_id, grant_id=grant_id, call_id=call_ids[1],
                                  role='reviewer', cap=reviewer_cap)
-            review_prompt = ('Review exact candidate SHA256 ' + source_after +
-                    ' without editing any file. Include Verdict: PASS/FAIL, '
-                    'B1/B2/B3/B4 dispositions and GLOBAL_DECISION: NOT_REQUIRED/REQUIRED.')
+            review_prompt = (
+                'Independent security review of EXACT candidate SHA256 ' + source_after +
+                '; baseline test SHA256 ' + base_test_sha + '. '
+                'Read the source at noemaforge/src/windows_toolproxy_ipc.py. '
+                'DO NOT EDIT source, tests, or any workspace file. '
+                'For each B1-B4 give a distinct explicit blocking/resolved/untested '
+                'disposition with concrete source path:line evidence; an unsupported '
+                'resolved claim must be untested. Stable gate descriptions: '
+                'B1: pipe listener/accept handle ownership, CPython Finalize races, '
+                'explicit close failure and clean stop semantics. '
+                'B2: validate-and-send request action and stream ID atomically, '
+                'typed deny/error responses and exec.run rejection. '
+                'B3: preallocation size caps, mutable bytearray/authkey, '
+                'overridden encoder methods and monotonic deadline. '
+                'B4: finite/depth-bounded JSON decoder and encoder symmetry for '
+                'unpaired Unicode surrogates in strings/keys. '
+                'First line must be Verdict: PASS or Verdict: FAIL; final line '
+                'must be GLOBAL_DECISION: NOT_REQUIRED or GLOBAL_DECISION: REQUIRED. '
+                'Clearly separate unverified Windows-native tests/sandbox from code '
+                'review. No reviewer PASS can authorize release.')
             rev = self.backend.call(role='reviewer', prompt=review_prompt,
                     cwd=workspace, output=output_dir/(call_ids[1]+'.log'), timeout_sec=timeout_sec)
+            require(type(rev) is ProviderReceipt and type(rev.timed_out) is bool and
+                    type(rev.exit_code) is int, 'REVIEWER_RECEIPT_SCHEMA')
             require(rev.role == 'reviewer' and not rev.timed_out and rev.exit_code == 0,
                     'REVIEWER_OUTCOME_UNKNOWN_NO_RETRY')
-            data = (output_dir/(call_ids[1]+'.log')).read_bytes()
+            review_log = output_dir/(call_ids[1]+'.log')
+            require(review_log.is_file() and not review_log.is_symlink() and
+                    review_log.stat().st_size <= MAX_LOG_BYTES, 'REVIEWER_LOG_INVALID_OR_TOO_LARGE')
+            data = review_log.read_bytes()
             require(valid_sha(rev.output_sha256) == sha256(data).hexdigest(),
                     'REVIEWER_LOG_SHA_CHANGED')
             require(statically_validate(workspace, base_test_sha, source_rel, test_rel) == source_after,
