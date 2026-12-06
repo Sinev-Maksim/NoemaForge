@@ -19,9 +19,9 @@ import sys
 import zipfile
 
 API = 'noemaforge.nw-ipc-external-lab-probe/v1'
-GIT_HEAD = '8331186ec118b44503cee1d030efb288e920cf44'
+GIT_HEAD = '899b5dfc55f1911aa4a8094db9cff6f5e60fce54'
 NATIVE_GIT_BASE = 'a3c172f5d60113876f0c103010de411fc30b8c38'
-ORIGINAL_SOURCE_FINGERPRINT = '899b5dfc55f1911aa4a8094db9cff6f5e60fce54'
+CONTROLLER_REPO_HEAD = '8331186ec118b44503cee1d030efb288e920cf44'  # DIFFERENT repo
 SOURCE = 'noemaforge/src/windows_toolproxy_ipc.py'
 TEST = 'noemaforge/tests/test_windows_native_toolproxy_ipc.py'
 FILE_HASHES = {
@@ -90,7 +90,8 @@ def read_evidence_zip(archive):
     state = json.loads(data['state.json'].decode('utf-8'), parse_constant=lambda _: (_ for _ in ()).throw(IPCProbeError('NONFINITE_JSON')))
     require(isinstance(state, dict) and state.get('apiVersion') == 'noemaforge.external-turn-limit-salvage/v1'
             and state.get('session_id') == SESSION and state.get('status') == 'BLOCKED_SALVAGE'
-            and state.get('blocker') == 'REVIEW_MISSING_DISPOSITION_B1', 'ZIP_STATE_MISMATCH')
+            and state.get('blocker') == 'REVIEW_MISSING_DISPOSITION_B1'
+            and state.get('source_sha') == GIT_HEAD, 'ZIP_STATE_MISMATCH')
     require(state.get('claude_calls_attempted_in_salvage') == 0 and
             state.get('codex_calls_attempted_in_salvage') == 1 and
             state.get('remaining_claude_calls') == 1 and
