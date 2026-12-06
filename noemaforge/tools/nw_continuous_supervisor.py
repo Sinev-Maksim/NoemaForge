@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""Night Watch durable 24/7 supervisor core (external-lab, provider DISABLED).
+
+No imports of agent-written code, model calls, test execution, git mutation,
+or product code mutation. Native Night Watch adapter is a separate, gated task.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import sys
+import time
+import uuid
+
+API = 'noemaforge.nw-continuous-supervisor/v1'
+SHA = re.compile(r'^[a-f0-9]{64}$')
+ID = re.compile(r'^[A-Za-z0-9._-]{1,80}$')
+POLICY = {'checkpoint_interval': 3, 'stagnation_limit_per_product_task': 2,
+          'control_recovery_limit': 4, 'provider_execution_enabled': False, 'trusted_native_adapter_attested': False,
+          'native_nf_model_calls_authorized': 0, 'release': 'BLOCKED'}
+NONTERMINAL = {'PENDING', 'RUNNING', 'PROGRESS_EVIDENCED', 'PAUSED_RESOURCE',
+               'TECHNICAL_RECOVERY', 'CANDIDATE_ADVISORY_PASS_TESTS_NOT_EXECUTED'}
+END_TASK = {'STOPPED_RECURSION', 'BLOCKED_INTEGRITY', 'BLOCKED_GLOBAL_DECISION',
+            'READY_FOR_FINAL_ACCEPTANCE'}
+
+
+def canonical(obj):
+    return json.dumps(obj, sort_keys=True, ensure_ascii=True,
+                      separators=(',', ':'), allow_nan=False).encode('ascii')
+
+
+def digest(obj):
+    return hashlib.sha256(canonical(obj)).hexdigest()
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def valid_id(s):
+    require(isinstance(s, str) and ID.fullmatch(s), 'BAD_ID')
+    return s
+
+
+def valid_sha(s):
+    require(isinstance(s, str) and SHA.fullmatch(s), 'BAD_SHA256')
+    return s
+
+
+def utc():
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+def atomic_json(path, value):
+    path = Path(path)
+    require(not path.is_symlink(), 'SYMLINK_TARGET_FORBIDDEN')
+    data = canonical(value) + b'\n'
+    tmp = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
+    with open(tmp, 'xb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+class ExclusiveHostLease:
+    """OS-released exclusive file lock; no stale PID deletion or lease stealing."""
+    def __init__(self, path):
+        self.path = Path(path)
+        self.file = None
+
+    def __enter__(self):
+        require(not self.path.is_symlink(), 'SYMLINK_LEASE_FORBIDDEN')
+        self.file = open(self.path, 'a+b')
+        try:
+            self.file.seek(0)
+            if not self.file.read(1):
+                self.file.seek(0)
+                self.file.write(b'1')
+                self.file.flush()
+            self.file.seek(0)
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(self.file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (OSError, IOError, ValueError):
+            self.file.close()
+            self.file = None
+            raise RuntimeError('ANOTHER_SUPERVISOR_ACTIVE_OR_LOCK_UNAVAILABLE') from None
+        return self
+
+    def __exit__(self, *exc):
+        if self.file is not None:
+            try:
+                self.file.seek(0)
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(self.file.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(self.file.fileno(), fcntl.LOCK_UN)
+            finally:
+                self.file.close()
+                self.file = None
+
+
+class Ledger:
+    """Append-only SHA-256 chain; no automatic recovery of ambiguous/torn writes."""
+    def __init__(self, root):
+        raw_root = Path(root).absolute()
+        require(not raw_root.is_symlink(), 'ROOT_SYMLINK_FORBIDDEN')
+        self.root = raw_root.resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.path = self.root / 'events.jsonl'
+        self.lock_path = self.root / 'supervisor.lock'
+        self.heartbeat = self.root / 'heartbeat.json'
+        require(not self.path.is_symlink(), 'LEDGER_SYMLINK_FORBIDDEN')
+
+    def read(self):
+        if not self.path.exists():
+            return []
+        require(not self.path.is_symlink(), 'LEDGER_SYMLINK_FORBIDDEN')
+        data = self.path.read_bytes()
+        require(not data or data.endswith(b'\n'), 'TORN_LEDGER_LAST_LINE')
+        previous = '0' * 64
+        rows = []
+        for lineno, raw in enumerate(data.splitlines(), start=1):
+            require(len(raw) < 100_000, 'LEDGER_RECORD_TOO_LARGE')
+            try:
+                entry = json.loads(raw.decode('ascii'))
+                require(isinstance(entry, dict), 'LEDGER_NOT_OBJECT')
+                require(set(entry) == {'seq', 'prev', 'time', 'kind', 'payload', 'hash'}, 'LEDGER_SCHEMA')
+                require(entry['seq'] == lineno and type(entry['seq']) is int, 'LEDGER_SEQUENCE')
+                require(entry['prev'] == previous, 'LEDGER_CHAIN_PREV')
+                h = entry['hash']
+                require(valid_sha(h) == digest({k: v for k, v in entry.items() if k != 'hash'}), 'LEDGER_CHAIN_HASH')
+                previous = h
+                rows.append(entry)
+            except (ValueError, TypeError, UnicodeDecodeError, KeyError) as err:
+                raise ValueError('LEDGER_TAMPER_OR_CORRUPTION_LINE_' + str(lineno)) from err
+        return rows
+
+    def append(self, kind, payload):
+        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME'}, 'BAD_EVENT_KIND')
+        rows = self.read()
+        event = {'seq': len(rows) + 1, 'prev': rows[-1]['hash'] if rows else '0' * 64,
+                 'time': utc(), 'kind': kind, 'payload': payload}
+        event['hash'] = digest(event)
+        line = canonical(event) + b'\n'
+        # Cross-process writes are serialized by the mandatory OS lock in public operations.
+        with open(self.path, 'ab') as f:
+            f.write(line)
+            f.flush()
+            os.fsync(f.fileno())
+        return event
+
+    @contextlib.contextmanager
+    def lease(self):
+        with ExclusiveHostLease(self.lock_path):
+            yield
+
+
+def as_money(v):
+    require(isinstance(v, str) and re.fullmatch(r'\d{1,8}(?:\.\d{1,6})?', v), 'BAD_MONEY')
+    try:
+        return Decimal(v)
+    except InvalidOperation as e:
+        raise ValueError('BAD_MONEY') from e
+
+
+class Supervisor:
+    """Pure evidence-based decisions plus durable event/single-host administration."""
+    def __init__(self, root):
+        self.ledger = Ledger(root)
+
+    def state(self):
+        rows = self.ledger.read()
+        tasks = {}
+        grants = {}
+        calls = {}
+        for entry in rows:
+            kind, p = entry['kind'], entry['payload']
+            require(isinstance(p, dict), 'BAD_PAYLOAD')
+            if kind == 'REGISTER':
+                i = valid_id(p['id'])
+                require(i not in tasks, 'DUPLICATE_TASK')
+                tasks[i] = {'id': i, 'base_sha256': valid_sha(p['base_sha256']),
+                            'allow_paths': p['allow_paths'], 'required_gates': p['required_gates'],
+                            'immutable_tests': p['immutable_tests'], 'rounds': [],
+                            'status': 'PENDING', 'stagnation': 0, 'checkpoints': []}
+            elif kind == 'GRANT':
+                i = valid_id(p['id'])
+                require(i not in grants, 'DUPLICATE_GRANT')
+                grants[i] = {**p, 'calls_used': {'implementer': 0, 'reviewer': 0},
+                             'estimated_usd_used': '0', 'calls_reserved': []}
+            elif kind == 'RESERVE':
+                i = valid_id(p['id'])
+                require(i not in calls, 'REPLAY_CALL_ID')
+                g = grants[p['grant_id']]
+                require(p['role'] in ('implementer', 'reviewer'), 'BAD_ROLE')
+                g['calls_used'][p['role']] += 1
+                g['calls_reserved'].append(i)
+                calls[i] = {**p, 'outcome': 'UNKNOWN_RESERVED'}
+            elif kind == 'SETTLE':
+                c = calls[p['id']]
+                require(c['outcome'] == 'UNKNOWN_RESERVED', 'DUPLICATE_SETTLEMENT')
+                c['outcome'] = p['outcome']
+                c['estimate_usd'] = p['estimated_usd']
+                g = grants[c['grant_id']]
+                g['estimated_usd_used'] = str(as_money(g['estimated_usd_used']) + as_money(p['estimated_usd']))
+            elif kind == 'ROUND':
+                t = tasks[p['id']]
+                require(t['status'] not in END_TASK, 'ROUND_AFTER_TERMINAL')
+                decision = self._apply_round(t, p)
+                t['last_decision'] = decision
+            elif kind == 'PAUSE':
+                t = tasks[p['id']]
+                require(t['status'] not in END_TASK, 'PAUSE_AFTER_TERMINAL')
+                t['status'] = 'PAUSED_RESOURCE'
+                t['reason'] = p['reason']
+            elif kind == 'RESUME':
+                t = tasks[p['id']]
+                require(t['status'] == 'PAUSED_RESOURCE', 'BAD_RESUME_STATE')
+                t['status'] = 'PENDING'
+            else:
+                raise ValueError('BAD_KIND')
+        return {'tasks': tasks, 'grants': grants, 'calls': calls,
+                'event_count': len(rows), 'head_hash': rows[-1]['hash'] if rows else '0' * 64,
+                'policy': POLICY}
+
+    @staticmethod
+    def _apply_round(t, p):
+        require(isinstance(p['blockers'], list) and all(valid_id(x) for x in p['blockers']) and
+                len(set(p['blockers'])) == len(p['blockers']), 'BAD_BLOCKERS')
+        require(isinstance(p['passed_gates'], list) and all(valid_id(x) for x in p['passed_gates']) and
+                len(set(p['passed_gates'])) == len(p['passed_gates']), 'BAD_GATE_IDS')
+        require(p['round'] == len(t['rounds']) + 1 and type(p['round']) is int, 'ROUND_OUT_OF_ORDER')
+        valid_sha(p['candidate_sha256'])
+        valid_sha(p['review_sha256'])
+        require(p['verdict'] in ('PASS', 'FAIL'), 'BAD_VERDICT')
+        require(type(p['independent']) is bool and p['independent'], 'INDEPENDENT_REVIEW_MISSING')
+        require(valid_id(p['implementer']) != valid_id(p['reviewer']), 'SELF_REVIEW_FORBIDDEN')
+        require(p['global_decision'] in ('NOT_REQUIRED', 'REQUIRED'), 'BAD_GLOBAL_DECISION')
+        require(p['scope_verified'] is True, 'SCOPE_NOT_VERIFIED')
+        require(p['immutable_tests_unchanged'] is True, 'IMMUTABLE_TESTS_CHANGED')
+        require(not (set(p['blockers']) & set(p['passed_gates'])), 'CONTRADICTORY_GATES')
+        if p['verdict'] == 'PASS':
+            require(not p['blockers'], 'CONTRADICTORY_REVIEW_PASS')
+        if p['verdict'] == 'FAIL':
+            require(p['blockers'], 'FAIL_WITHOUT_BLOCKERS')
+        prior = t['rounds'][-1] if t['rounds'] else None
+        # Any source/review replay proves no fresh independent candidate/review.
+        if any(p['candidate_sha256'] == old['candidate_sha256'] or
+               p['review_sha256'] == old['review_sha256'] for old in t['rounds']):
+            status, reason = 'STOPPED_RECURSION', 'REPEATED_SOURCE_OR_REVIEW_SHA'
+        elif p['global_decision'] == 'REQUIRED':
+            status, reason = 'BLOCKED_GLOBAL_DECISION', 'GLOBAL_DECISION_REQUIRED'
+        else:
+            prev = set(prior['blockers']) if prior else set(p['blockers'])
+            cur = set(p['blockers'])
+            # Progress is a strict subset and must not introduce new failures;
+            # when no prior round, this is only an observed baseline.
+            improved = prior is not None and cur < prev and set(prior['passed_gates']) <= set(p['passed_gates'])
+            t['stagnation'] = 0 if improved else (t['stagnation'] + 1 if prior else 0)
+            if t['stagnation'] >= POLICY['stagnation_limit_per_product_task']:
+                status, reason = 'STOPPED_RECURSION', 'STABLE_TASK_STAGNATION_LIMIT'
+            elif p['verdict'] == 'PASS':
+                # This module has NO trusted Native NW attestation adapter.
+                # Self-reported booleans, even all True, cannot grant acceptance.
+                status = 'CANDIDATE_ADVISORY_PASS_TESTS_NOT_EXECUTED'
+                reason = 'TRUSTED_NATIVE_ADAPTER_NOT_YET_ATTESTED'
+            else:
+                status, reason = ('PROGRESS_EVIDENCED', 'BLOCKERS_STRICTLY_DECREASED') if improved else ('RUNNING', 'NEEDS_FURTHER_PROGRESS')
+        t['rounds'].append(p)
+        n = len(t['rounds'])
+        if n % POLICY['checkpoint_interval'] == 0:
+            window = t['rounds'][-POLICY['checkpoint_interval']:]
+            # At checkpoint require at least one independently evidenced blocker reduction
+            # across this window; count decreases alone never mark DONE.
+            progressing = any(set(window[i]['blockers']) < set(window[i-1]['blockers'])
+                              for i in range(1, len(window)))
+            t['checkpoints'].append({'round': n, 'progress': progressing,
+                                     'source_sha256': p['candidate_sha256'],
+                                     'review_sha256': p['review_sha256']})
+            if not progressing and status not in END_TASK:
+                status, reason = 'STOPPED_RECURSION', 'CHECKPOINT_NO_VERIFIED_PROGRESS'
+        t['status'] = status
+        t['reason'] = reason
+        return {'status': status, 'reason': reason, 'round': n}
+
+    def register(self, task):
+        require(set(task) == {'id', 'base_sha256', 'allow_paths', 'required_gates', 'immutable_tests'}, 'TASK_SCHEMA')
+        valid_id(task['id'])
+        valid_sha(task['base_sha256'])
+        require(isinstance(task['allow_paths'], list) and bool(task['allow_paths']) and
+                all(isinstance(x, str) and x.startswith('noemaforge/') and '..' not in x.split('/')
+                    and not x.startswith('noemaforge/tests/') for x in task['allow_paths']), 'BAD_SCOPE')
+        require(isinstance(task['required_gates'], list) and task['required_gates'] and
+                all(valid_id(x) for x in task['required_gates']), 'BAD_REQUIRED_GATES')
+        require(task['immutable_tests'] is True, 'TEST_TREE_NOT_IMMUTABLE')
+        with self.ledger.lease():
+            require(task['id'] not in self.state()['tasks'], 'DUPLICATE_TASK')
+            self.ledger.append('REGISTER', task)
+        return self.state()
+
+    def attest_round(self, evidence):
+        # External attestation ingestion is deliberately unexposed through the CLI
+        # until Native Night Watch producer cryptographic identity is integrated.
+        required = {'id', 'round', 'candidate_sha256', 'review_sha256', 'blockers',
+                    'passed_gates', 'verdict', 'implementer', 'reviewer', 'independent',
+                    'global_decision', 'scope_verified', 'immutable_tests_unchanged',
+                    'sandbox_attested', 'windows_native_tests_attested', 'regression_attested'}
+        require(set(evidence) == required, 'ROUND_EVIDENCE_SCHEMA')
+        with self.ledger.lease():
+            st = self.state()
+            require(evidence['id'] in st['tasks'], 'UNKNOWN_TASK')
+            import copy
+            t = copy.deepcopy(st['tasks'][evidence['id']])
+            self._apply_round(t, evidence)  # validate before durable append
+            self.ledger.append('ROUND', evidence)
+        return self.state()['tasks'][evidence['id']]['last_decision']
+
+    def grant(self, grant, *, owner_confirm=False):
+        require(owner_confirm, 'OWNER_GRANT_REQUIRED')
+        require(set(grant) == {'id', 'work_item_id', 'max_implementer_calls',
+                               'max_reviewer_calls', 'max_estimated_usd'}, 'GRANT_SCHEMA')
+        valid_id(grant['id']); valid_id(grant['work_item_id'])
+        for k in ('max_implementer_calls', 'max_reviewer_calls'):
+            require(type(grant[k]) is int and 0 <= grant[k] <= 100000, 'BAD_CALL_LIMIT')
+        as_money(grant['max_estimated_usd'])
+        with self.ledger.lease():
+            st = self.state()
+            require(grant['work_item_id'] in st['tasks'], 'GRANT_UNKNOWN_TASK')
+            require(grant['id'] not in st['grants'], 'DUPLICATE_GRANT')
+            self.ledger.append('GRANT', grant)
+
+    def reserve(self, *, grant_id, call_id, role, estimated_max_usd):
+        valid_id(call_id)
+        cap = as_money(estimated_max_usd)
+        with self.ledger.lease():
+            s = self.state()
+            require(grant_id in s['grants'], 'UNKNOWN_GRANT')
+            grant = s['grants'][grant_id]
+            require(role in ('implementer', 'reviewer'), 'BAD_ROLE')
+            require(call_id not in s['calls'], 'REPLAY_CALL_ID')
+            require(not any(c['outcome'] == 'UNKNOWN_RESERVED' for c in s['calls'].values()),
+                    'AMBIGUOUS_PREVIOUS_PROVIDER_CALL')
+            field = 'max_implementer_calls' if role == 'implementer' else 'max_reviewer_calls'
+            require(grant['calls_used'][role] < grant[field], 'CALL_BUDGET_EXHAUSTED')
+            require(as_money(grant['estimated_usd_used']) + cap <= as_money(grant['max_estimated_usd']),
+                    'USD_BUDGET_EXHAUSTED')
+            # Reservation has no provider dispatch: future attested adapter must
+            # invoke dispatch only after fsync and independent trust checks.
+            self.ledger.append('RESERVE', {'id': call_id, 'grant_id': grant_id,
+                                           'role': role, 'estimated_max_usd': estimated_max_usd})
+        return 'RESERVED_NOT_DISPATCHED'
+
+    def settle(self, *, call_id, outcome, estimated_usd):
+        require(outcome in ('COMPLETE', 'ERROR', 'UNKNOWN'), 'BAD_CALL_OUTCOME')
+        amount = as_money(estimated_usd)
+        with self.ledger.lease():
+            s = self.state()
+            require(call_id in s['calls'] and s['calls'][call_id]['outcome'] == 'UNKNOWN_RESERVED',
+                    'CALL_NOT_SETTLEABLE')
+            require(amount <= as_money(s['calls'][call_id]['estimated_max_usd']), 'CALL_ESTIMATE_OVERSHOOT')
+            self.ledger.append('SETTLE', {'id': call_id, 'outcome': outcome,
+                                          'estimated_usd': estimated_usd})
+
+    def _tick_locked(self):
+        state = self.state()
+        status = 'PAUSED_RESOURCE'
+        reason = 'NATIVE_RUNNER_ADAPTER_NOT_ATTESTED_AND_NO_NEW_PROVIDER_APPROVAL'
+        if any(c['outcome'] in ('UNKNOWN_RESERVED', 'UNKNOWN') for c in state['calls'].values()):
+            status, reason = 'STOPPED_INTEGRITY', 'UNRECONCILED_PROVIDER_CALL'
+        elif state['tasks'] and all(t['status'] in END_TASK for t in state['tasks'].values()):
+            status, reason = 'WAITING_OWNER_OR_NEXT_TASK', 'NO_ELIGIBLE_TASKS'
+        heartbeat = {'apiVersion': API, 'time': utc(), 'pid': os.getpid(),
+                     'hostname': socket.gethostname(), 'status': status, 'reason': reason,
+                     'ledger_seq': state['event_count'], 'ledger_head': state['head_hash'],
+                     'provider_calls_executed_by_supervisor': 0, 'release': 'BLOCKED'}
+        atomic_json(self.ledger.heartbeat, heartbeat)
+        return heartbeat
+
+    def tick(self):
+        with self.ledger.lease():
+            return self._tick_locked()
+
+    def serve(self, *, poll_seconds=30, max_ticks=None):
+        require(type(poll_seconds) is int and 1 <= poll_seconds <= 3600, 'BAD_POLL_INTERVAL')
+        require(max_ticks is None or type(max_ticks) is int and max_ticks > 0, 'BAD_MAX_TICKS')
+        # Exclusive OS lock is held for the ENTIRE daemon lifetime, not each tick.
+        with self.ledger.lease():
+            count = 0
+            while True:
+                print(json.dumps(self._tick_locked(), sort_keys=True), flush=True)
+                count += 1
+                if max_ticks is not None and count >= max_ticks:
+                    break
+                time.sleep(poll_seconds)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description='Night Watch persistent supervisor, NO PROVIDER ADAPTER')
+    sub = p.add_subparsers(dest='command', required=True)
+    for name in ('init', 'status', 'verify', 'tick', 'serve'):
+        cmd = sub.add_parser(name)
+        cmd.add_argument('--root', type=Path, required=True)
+        if name == 'init':
+            cmd.add_argument('--task-file', type=Path, required=True)
+        if name == 'serve':
+            cmd.add_argument('--poll-seconds', type=int, default=30)
+            cmd.add_argument('--max-ticks', type=int)
+    args = p.parse_args(argv)
+    try:
+        supervisor = Supervisor(args.root)
+        if args.command == 'init':
+            require(args.task_file.is_file() and not args.task_file.is_symlink(), 'TASK_FILE_MISSING')
+            task = json.loads(args.task_file.read_text(encoding='utf-8'))
+            state = supervisor.register(task)
+            result = {'status': 'REGISTERED_NO_MODEL_CALLS', 'tasks': list(state['tasks'])}
+        elif args.command in ('status', 'verify'):
+            state = supervisor.state()
+            result = {'status': 'CHAIN_VERIFIED_NO_MODEL_CALLS', 'seq': state['event_count'],
+                      'head': state['head_hash'], 'tasks': {k: v['status'] for k, v in state['tasks'].items()},
+                      'policy': state['policy']}
+        elif args.command == 'tick':
+            result = supervisor.tick()
+        else:
+            supervisor.serve(poll_seconds=args.poll_seconds, max_ticks=args.max_ticks)
+            return 0
+        print(json.dumps(result, sort_keys=True))
+        return 0
+    except (ValueError, RuntimeError, OSError, KeyError, TypeError, json.JSONDecodeError) as err:
+        print('FAIL_CLOSED=' + str(err), file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
