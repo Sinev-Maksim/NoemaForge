@@ -1,0 +1,53 @@
+{
+  "apiVersion": "noemaforge.nw-continuous-stage3-package/v1",
+  "status": "OFFLINE_VERIFIED_PROVIDER_DISABLED",
+  "sealed_native_installer_included": false,
+  "release": "BLOCKED",
+  "files": [
+    {
+      "path": "README.md",
+      "size": 4286,
+      "sha256": "4085de3ee45c6688604d48cc98a896eccb76c16e15dca71373f32b305bdf9477"
+    },
+    {
+      "path": "examples/windows_ipc_native_binding.json",
+      "size": 228,
+      "sha256": "db0e93cb73ba16f696dd4c7fa3d1a3cfd47b0ab90687d9cab747e0dc3f85ceac"
+    },
+    {
+      "path": "examples/windows_ipc_supervisor_task.json",
+      "size": 248,
+      "sha256": "4b6f666071dafa5f2266de28d238af62fe278066d72c6cd16e19f2ea87a9e172"
+    },
+    {
+      "path": "noemaforge/tests/test_nw_continuous_supervisor.py",
+      "size": 15226,
+      "sha256": "574baa6389603673ceb947efdb5098fc63aff7e6fcc938fbcb9c55d56db4c479"
+    },
+    {
+      "path": "noemaforge/tests/test_nw_native_v385_bridge.py",
+      "size": 8591,
+      "sha256": "f80056428e9508443fc139f086aedabd5a921c5c96e5401fab34efff71868883"
+    },
+    {
+      "path": "noemaforge/tests/test_nw_sealed_runner_inventory.py",
+      "size": 5639,
+      "sha256": "8021c6726b52a519e9c47ff31d0723c14429aa87cf4098fac7ea73a412cd26da"
+    },
+    {
+      "path": "noemaforge/tools/nw_continuous_supervisor.py",
+      "size": 26641,
+      "sha256": "60c5a562e81cb03a61a53833cef12d4b66cc1bf644e6cf7d433b3edd2fd183ff"
+    },
+    {
+      "path": "noemaforge/tools/nw_native_v385_bridge.py",
+      "size": 8859,
+      "sha256": "95855562559ea9e2aa912397af8498f75f41d3fa7b814e15e3e079c5fffd589c"
+    },
+    {
+      "path": "noemaforge/tools/nw_sealed_runner_inventory.py",
+      "size": 7114,
+      "sha256": "d9a7aa3365c69a95c43ae2c92244b5539a1c865b813604e8b2c562e6ebeae4f0"
+    }
+  ]
+}
