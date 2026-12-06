@@ -165,10 +165,73 @@ class TestDriver(unittest.TestCase):
         self.assertTrue(self.s.state()['tasks']['nw-ipc-afpipe']['checkpoints'][0]['progress'])
         self.assertFalse(any(c['outcome']=='UNKNOWN_RESERVED' for c in self.s.state()['calls'].values()))
 
+    def test_cross_task_budget_grant_denied_before_model_call(self):
+        self.s.register({'id':'unrelated', 'base_sha256':self.sha,
+            'allow_paths':[ipc.SOURCE], 'required_gates':['B1','B2','B3','B4'],
+            'immutable_tests':True})
+        self.s.grant({'id':'other-grant', 'work_item_id':'unrelated',
+            'max_implementer_calls':10, 'max_reviewer_calls':10,
+            'max_estimated_usd':'100'}, owner_confirm=True)
+        backend=FakeBackend()
+        with self.assertRaisesRegex(ValueError,'GRANT_TASK_MISMATCH'):
+            RoundDriver(self.s,backend,self.permits).one_round(
+                task_id='nw-ipc-afpipe', grant_id='other-grant', workspace=self.ws,
+                source_rel=SRC, test_rel=TEST, base_test_sha=self.test_sha,
+                prompt='mock-only', output_dir=self.out,
+                call_ids=('cross-impl','cross-rev'), timeout_sec=60)
+        self.assertEqual(backend.calls,[])
+        self.assertNotIn('cross-impl',self.s.state()['calls'])
+
+    def test_denies_first_paid_call_when_second_role_budget_would_fail(self):
+        self.s.grant({'id':'tight-budget', 'work_item_id':'nw-ipc-afpipe',
+            'max_implementer_calls':10, 'max_reviewer_calls':10,
+            'max_estimated_usd':'4'}, owner_confirm=True)
+        backend=FakeBackend()
+        with self.assertRaisesRegex(ValueError,'ROUND_COMBINED_USD_BUDGET'):
+            RoundDriver(self.s,backend,self.permits).one_round(
+                task_id='nw-ipc-afpipe', grant_id='tight-budget', workspace=self.ws,
+                source_rel=SRC, test_rel=TEST, base_test_sha=self.test_sha,
+                prompt='mock-only', output_dir=self.out,
+                call_ids=('tight-impl','tight-rev'), timeout_sec=60,
+                implementer_cap='3', reviewer_cap='3')
+        self.assertEqual(backend.calls,[])
+        self.assertNotIn('tight-impl',self.s.state()['calls'])
+
+    def test_denies_first_paid_call_when_reviewer_quota_is_zero(self):
+        self.s.grant({'id':'no-reviewer', 'work_item_id':'nw-ipc-afpipe',
+            'max_implementer_calls':10, 'max_reviewer_calls':0,
+            'max_estimated_usd':'100'}, owner_confirm=True)
+        backend=FakeBackend()
+        with self.assertRaisesRegex(ValueError,'ROUND_REQUIRES_BOTH_ROLE_CALLS'):
+            RoundDriver(self.s,backend,self.permits).one_round(
+                task_id='nw-ipc-afpipe', grant_id='no-reviewer', workspace=self.ws,
+                source_rel=SRC, test_rel=TEST, base_test_sha=self.test_sha,
+                prompt='mock-only', output_dir=self.out,
+                call_ids=('zero-impl','zero-rev'), timeout_sec=60)
+        self.assertEqual(backend.calls,[])
+        self.assertNotIn('zero-impl',self.s.state()['calls'])
+
     def test_denies_without_signed_and_os_attested_permits(self):
         with self.assertRaisesRegex(UnattestedHost,'HOST_SANDBOX'):
             self.runone(permits=DenyByDefaultPermits())
         self.assertEqual(self.s.state()['event_count'],4)
+
+    def test_reviewer_receives_explicit_stable_gates_and_exact_hash(self):
+        class Capture(FakeBackend):
+            def __init__(self):super().__init__();self.review_prompt=''
+            def call(self, **kw):
+                if kw['role']=='reviewer':self.review_prompt=kw['prompt']
+                return super().call(**kw)
+        backend=Capture()
+        result=self.runone(backend)
+        text=backend.review_prompt
+        self.assertIn(result['new_source_sha256'],text)
+        self.assertIn(self.test_sha,text)
+        for required in ('B1: pipe listener', 'B2: validate-and-send',
+                         'B3: preallocation', 'B4: finite/depth-bounded',
+                         'DO NOT EDIT', 'source path:line evidence',
+                         'No reviewer PASS can authorize release'):
+            self.assertIn(required,text)
 
     def test_one_mock_implementer_and_independent_reviewer_round(self):
         b=FakeBackend()
@@ -194,6 +257,31 @@ class TestDriver(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'IMPLEMENTER_GIT_STATE_CHANGED'):
             self.runone(b)
         self.assertEqual(b.calls,['implementer'])
+        self.assertEqual(self.s.state()['calls']['impl1']['outcome'],'UNKNOWN_RESERVED')
+
+    def test_boolean_exit_code_fake_receipt_is_not_success(self):
+        class Forged(FakeBackend):
+            def call(self, **kw):
+                receipt=super().call(**kw)
+                if kw['role']=='implementer':
+                    return ProviderReceipt(receipt.role, receipt.output_sha256,
+                                           receipt.estimated_usd, False, False)
+                return receipt
+        with self.assertRaisesRegex(ValueError,'IMPLEMENTER_RECEIPT_SCHEMA'):
+            self.runone(Forged())
+        self.assertEqual(self.s.state()['calls']['impl1']['outcome'],'UNKNOWN_RESERVED')
+
+    def test_mock_output_file_over_budget(self):
+        class LargeOutput(FakeBackend):
+            def call(self, **kw):
+                r=super().call(**kw)
+                if kw['role']=='implementer':
+                    data=b'x'*(4_000_001)
+                    kw['output'].write_bytes(data)
+                    return ProviderReceipt(r.role,sha(data),r.estimated_usd,False,0)
+                return r
+        with self.assertRaisesRegex(ValueError,'IMPLEMENTER_LOG_INVALID_OR_TOO_LARGE'):
+            self.runone(LargeOutput())
         self.assertEqual(self.s.state()['calls']['impl1']['outcome'],'UNKNOWN_RESERVED')
 
     def test_missing_implementer_cost_is_not_zero(self):
