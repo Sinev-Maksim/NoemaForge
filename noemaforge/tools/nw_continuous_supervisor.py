@@ -156,7 +156,7 @@ class Ledger:
         return rows
 
     def append(self, kind, payload):
-        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME'}, 'BAD_EVENT_KIND')
+        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME', 'NATIVE_BIND'}, 'BAD_EVENT_KIND')
         rows = self.read()
         event = {'seq': len(rows) + 1, 'prev': rows[-1]['hash'] if rows else '0' * 64,
                  'time': utc(), 'kind': kind, 'payload': payload}
@@ -202,7 +202,8 @@ class Supervisor:
                 tasks[i] = {'id': i, 'base_sha256': valid_sha(p['base_sha256']),
                             'allow_paths': p['allow_paths'], 'required_gates': p['required_gates'],
                             'immutable_tests': p['immutable_tests'], 'rounds': [],
-                            'status': 'PENDING', 'stagnation': 0, 'checkpoints': []}
+                            'status': 'PENDING', 'stagnation': 0, 'checkpoints': [],
+                            'native_bindings': []}
             elif kind == 'GRANT':
                 i = valid_id(p['id'])
                 require(i not in grants, 'DUPLICATE_GRANT')
@@ -228,6 +229,28 @@ class Supervisor:
                 require(t['status'] not in END_TASK, 'ROUND_AFTER_TERMINAL')
                 decision = self._apply_round(t, p)
                 t['last_decision'] = decision
+            elif kind == 'NATIVE_BIND':
+                i = valid_id(p['id'])
+                require(i in tasks, 'NATIVE_BIND_UNKNOWN_TASK')
+                require(set(p) == {'id', 'task_sha256', 'archive_sha256', 'git_base_sha1',
+                                   'native_git_base_sha1', 'status', 'installed_verified',
+                                   'report_sha256'}, 'NATIVE_BIND_SCHEMA')
+                for name in ('task_sha256', 'archive_sha256'):
+                    valid_sha(p[name])
+                require(p['native_git_base_sha1'] ==
+                        'a3c172f5d60113876f0c103010de411fc30b8c38',
+                        'NATIVE_BASE_DRIFT')
+                require(isinstance(p['git_base_sha1'], str) and
+                        re.fullmatch(r'[0-9a-f]{40}', p['git_base_sha1']), 'NATIVE_TASK_BASE_INVALID')
+                require(p['status'] in {'NATIVE_BASE_MATCH_REQUIRES_HOST_AND_OWNER_GATE',
+                                        'NATIVE_EXACT_BASE_MISMATCH_BLOCKED'}, 'NATIVE_STATUS_INVALID')
+                require(type(p['installed_verified']) is bool, 'NATIVE_INSTALL_ATTESTATION_BAD')
+                require(p['report_sha256'] is None or valid_sha(p['report_sha256']), 'NATIVE_REPORT_SHA_BAD')
+                require(not any(old['task_sha256'] == p['task_sha256'] and
+                                old['archive_sha256'] == p['archive_sha256'] and
+                                old['report_sha256'] == p['report_sha256']
+                                for old in tasks[i]['native_bindings']), 'NATIVE_BIND_DUPLICATE')
+                tasks[i]['native_bindings'].append(p)
             elif kind == 'PAUSE':
                 t = tasks[p['id']]
                 require(t['status'] not in END_TASK, 'PAUSE_AFTER_TERMINAL')
@@ -381,6 +404,46 @@ class Supervisor:
             self.ledger.append('SETTLE', {'id': call_id, 'outcome': outcome,
                                           'estimated_usd': estimated_usd})
 
+    def native_bind(self, *, archive, task_file, installed_root=None, saved_report=None):
+        """Record validated sealed native eligibility as a NON-AUTHORIZING observation.
+
+        Does not run the archived runner, touch product workspace, or grant models.
+        Any saved native report is deliberately only a local observation, not PASS.
+        """
+        from nw_native_v385_bridge import (plain_file, qualify, inspect_native_report)
+        raw = plain_file(Path(task_file), 100_000)
+        task = json.loads(raw.decode('utf-8-sig'))
+        qualification = qualify(Path(archive), task,
+                                Path(installed_root) if installed_root is not None else None)
+        report = (inspect_native_report(Path(saved_report))
+                  if saved_report is not None else None)
+        binding = {
+            'id': task['id'], 'task_sha256': hashlib.sha256(raw).hexdigest(),
+            'archive_sha256': qualification['outer_sha256'],
+            'git_base_sha1': task['git_base_sha1'],
+            'native_git_base_sha1': qualification['native_sealed_git_base_sha1'],
+            'status': qualification['status'],
+            'installed_verified': qualification['installed'] is not None,
+            'report_sha256': report['report_sha256'] if report is not None else None,
+        }
+        with self.ledger.lease():
+            st = self.state()
+            require(binding['id'] in st['tasks'], 'NATIVE_BIND_UNKNOWN_TASK')
+            registered = st['tasks'][binding['id']]
+            require(set(task['allowed_paths']) == set(registered['allow_paths']) and
+                    set(task['required_gates']) == set(registered['required_gates']) and
+                    registered['immutable_tests'] is True, 'NATIVE_BIND_SCOPE_MISMATCH')
+            require(not any(old['task_sha256'] == binding['task_sha256'] and
+                            old['archive_sha256'] == binding['archive_sha256'] and
+                            old['report_sha256'] == binding['report_sha256']
+                            for old in registered['native_bindings']), 'NATIVE_BIND_DUPLICATE')
+            self.ledger.append('NATIVE_BIND', binding)
+            # Ledger append must be replay-valid before reporting success.
+            self.state()
+        return {'status': qualification['status'], 'binding_recorded': True,
+                'installed_verified': binding['installed_verified'],
+                'model_calls': 0, 'native_runner_executed': False, 'release': 'BLOCKED'}
+
     def _tick_locked(self):
         state = self.state()
         status = 'PAUSED_RESOURCE'
@@ -417,11 +480,16 @@ class Supervisor:
 def main(argv=None):
     p = argparse.ArgumentParser(description='Night Watch persistent supervisor, NO PROVIDER ADAPTER')
     sub = p.add_subparsers(dest='command', required=True)
-    for name in ('init', 'status', 'verify', 'tick', 'serve'):
+    for name in ('init', 'status', 'verify', 'tick', 'serve', 'native-bind'):
         cmd = sub.add_parser(name)
         cmd.add_argument('--root', type=Path, required=True)
         if name == 'init':
             cmd.add_argument('--task-file', type=Path, required=True)
+        if name == 'native-bind':
+            cmd.add_argument('--task-file', required=True, type=Path)
+            cmd.add_argument('--archive', required=True, type=Path)
+            cmd.add_argument('--installed-root', type=Path)
+            cmd.add_argument('--saved-report', type=Path)
         if name == 'serve':
             cmd.add_argument('--poll-seconds', type=int, default=30)
             cmd.add_argument('--max-ticks', type=int)
@@ -433,6 +501,11 @@ def main(argv=None):
             task = json.loads(args.task_file.read_text(encoding='utf-8'))
             state = supervisor.register(task)
             result = {'status': 'REGISTERED_NO_MODEL_CALLS', 'tasks': list(state['tasks'])}
+        elif args.command == 'native-bind':
+            result = supervisor.native_bind(archive=args.archive,
+                                            task_file=args.task_file,
+                                            installed_root=args.installed_root,
+                                            saved_report=args.saved_report)
         elif args.command in ('status', 'verify'):
             state = supervisor.state()
             result = {'status': 'CHAIN_VERIFIED_NO_MODEL_CALLS', 'seq': state['event_count'],
