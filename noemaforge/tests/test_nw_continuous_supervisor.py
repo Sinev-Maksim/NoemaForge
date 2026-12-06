@@ -230,3 +230,74 @@ class SupervisorTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
+
+# Additional tests are discovered by unittest even though this class is placed after
+# the module's manual __main__ block. No model/native execution ever occurs.
+class NativeBridgeIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        self.sup=nw.Supervisor(self.root/'ledger')
+        self.sup.register(task())
+        self.contract={'id':'ipc','git_base_sha1':'899b5dfc55f1911aa4a8094db9cff6f5e60fce54',
+                       'allowed_paths':['noemaforge/src/windows_toolproxy_ipc.py'],
+                       'immutable_tests':True,'required_gates':['B1','B2','B3','B4']}
+        self.contract_path=self.root/'task.json'
+        self.contract_path.write_text(json.dumps(self.contract))
+        self.zip_path=self.root/'private.zip'
+
+    def test_native_mismatch_binding_is_auditable_and_does_not_dispatch(self):
+        from unittest import mock
+        with mock.patch('nw_native_v385_bridge.qualify',return_value={
+            'outer_sha256': h('archive'),
+            'native_sealed_git_base_sha1':'a3c172f5d60113876f0c103010de411fc30b8c38',
+            'status':'NATIVE_EXACT_BASE_MISMATCH_BLOCKED','installed':None}):
+            r=self.sup.native_bind(archive=self.zip_path,task_file=self.contract_path)
+        self.assertEqual(r['status'],'NATIVE_EXACT_BASE_MISMATCH_BLOCKED')
+        self.assertFalse(r['native_runner_executed'])
+        self.assertEqual(self.sup.state()['event_count'],2)
+        self.assertEqual(len(nw.Supervisor(self.root/'ledger').state()['tasks']['ipc']['native_bindings']),1)
+        self.assertFalse(nw.POLICY['provider_execution_enabled'])
+
+    def test_native_duplicate_binding_is_rejected(self):
+        from unittest import mock
+        with mock.patch('nw_native_v385_bridge.qualify',return_value={
+            'outer_sha256': h('archive'),
+            'native_sealed_git_base_sha1':'a3c172f5d60113876f0c103010de411fc30b8c38',
+            'status':'NATIVE_EXACT_BASE_MISMATCH_BLOCKED','installed':None}):
+            self.sup.native_bind(archive=self.zip_path,task_file=self.contract_path)
+            before=self.sup.state()['event_count']
+            with self.assertRaisesRegex(ValueError,'NATIVE_BIND_DUPLICATE'):
+                self.sup.native_bind(archive=self.zip_path,task_file=self.contract_path)
+        self.assertEqual(self.sup.state()['event_count'],before)
+
+    def test_native_scope_mismatch_rejected_without_append(self):
+        from unittest import mock
+        self.contract['allowed_paths']=['noemaforge/src/different.py']
+        self.contract_path.write_text(json.dumps(self.contract))
+        with mock.patch('nw_native_v385_bridge.qualify',return_value={
+            'outer_sha256': h('archive'),
+            'native_sealed_git_base_sha1':'a3c172f5d60113876f0c103010de411fc30b8c38',
+            'status':'NATIVE_EXACT_BASE_MISMATCH_BLOCKED','installed':None}):
+            with self.assertRaisesRegex(ValueError,'NATIVE_BIND_SCOPE_MISMATCH'):
+                self.sup.native_bind(archive=self.zip_path,task_file=self.contract_path)
+        self.assertEqual(self.sup.state()['event_count'],1)
+
+    def test_tampered_native_event_detected_on_replay(self):
+        from unittest import mock
+        with mock.patch('nw_native_v385_bridge.qualify',return_value={
+            'outer_sha256': h('archive'),
+            'native_sealed_git_base_sha1':'a3c172f5d60113876f0c103010de411fc30b8c38',
+            'status':'NATIVE_EXACT_BASE_MISMATCH_BLOCKED','installed':None}):
+            self.sup.native_bind(archive=self.zip_path,task_file=self.contract_path)
+        p=self.sup.ledger.path
+        p.write_bytes(p.read_bytes().replace(b'NATIVE_EXACT_BASE_MISMATCH_BLOCKED',b'NATIVE_BASE_MATCH_REQUIRES_HOST_AND_OWNER_GATE'))
+        with self.assertRaises(ValueError):
+            self.sup.state()
+
+    def test_unrelated_task_cannot_receive_native_binding(self):
+        self.contract['id']='other'
+        self.contract_path.write_text(json.dumps(self.contract))
+        with self.assertRaises(Exception):
+            self.sup.native_bind(archive=self.zip_path,task_file=self.contract_path)
+        self.assertEqual(self.sup.state()['event_count'],1)
