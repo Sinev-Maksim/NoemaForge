@@ -577,12 +577,22 @@ class Supervisor:
         with self.ledger.lease():
             count = 0
             while True:
+                # Never invoke a worker on a task that has already reached a
+                # terminal goal/recursion/global-decision state, including on
+                # manual restart from the saved append-only ledger.
+                pre = self.state()
+                if pre['tasks'] and all(t['status'] in END_TASK for t in pre['tasks'].values()):
+                    print(json.dumps(self._tick_locked(), sort_keys=True), flush=True)
+                    break
                 if trusted_round_hook is not None:
                     # No remote dispatch can be triggered from CLI flags. A
                     # production hook must attest host+spend on EVERY call.
                     trusted_round_hook(self)
-                print(json.dumps(self._tick_locked(), sort_keys=True), flush=True)
+                heartbeat = self._tick_locked()
+                print(json.dumps(heartbeat, sort_keys=True), flush=True)
                 count += 1
+                if heartbeat['status'] == 'WAITING_OWNER_OR_NEXT_TASK':
+                    break
                 if max_ticks is not None and count >= max_ticks:
                     break
                 time.sleep(poll_seconds)
