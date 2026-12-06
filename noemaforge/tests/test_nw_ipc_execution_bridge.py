@@ -103,7 +103,8 @@ class WorkspaceTests(unittest.TestCase):
 
 def evidence_body():
     return {'apiVersion':'noemaforge.external-turn-limit-salvage/v1',
-       'session_id':b.SESSION,'status':'BLOCKED_SALVAGE','blocker':'REVIEW_MISSING_DISPOSITION_B1',
+       'session_id':b.SESSION,'source_sha':b.GIT_HEAD,
+       'status':'BLOCKED_SALVAGE','blocker':'REVIEW_MISSING_DISPOSITION_B1',
        'claude_calls_attempted_in_salvage':0, 'codex_calls_attempted_in_salvage':1,
        'remaining_claude_calls':1,'release':'BLOCKED','generated_tests_executed':False,
        'nf_model_calls_authorized':0}
