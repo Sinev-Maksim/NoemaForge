@@ -6,8 +6,8 @@
 
 - External Windows IPC repair source: `noemaforge/src/windows_toolproxy_ipc.py` SHA256 `a326f28f...833ead7a`.
 - External lab-authored regression source: `noemaforge/tests/test_windows_native_toolproxy_ipc.py` SHA256 `5d1eafe4...ef7dfa3`.
-- Source worktree Git HEAD expected: `8331186ec118b44503cee1d030efb288e920cf44`.
-- Historical source identity SHA-1 `899b5dfc55f1911aa4a8094db9cff6f5e60fce54` is **not the target Git HEAD**, nor a replacement for a candidate SHA256.
+- Source **IPC worktree** Git HEAD expected: `899b5dfc55f1911aa4a8094db9cff6f5e60fce54`.
+- External **controller repository** Git HEAD `8331186ec118b44503cee1d030efb288e920cf44` belongs to a different checkout and is not the IPC worktree HEAD. Neither Git SHA-1 is a candidate file SHA256.
 - Saved salvage Codex review ZIP: `turn-limit-salvage-d82b4ca6c042450fbb3539aeb4108a35.zip`, as provided by owner, contains `FAIL` on B1–B4, `GLOBAL_DECISION: NOT_REQUIRED` and full 2,376-path historical inventory.
 - Frozen Native v3.8.5 exact Git base `a3c172f5d60113876f0c103010de411fc30b8c38` does not match the newer IPC task and **MUST NOT** be used to execute that task.
 
