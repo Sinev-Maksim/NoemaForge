@@ -26,11 +26,13 @@ Codex explicitly concluded these can be fixed in the two allowed Python source/t
 
 ## Single-use bounded continuation prepared
 
-Standalone **chat artifact** `NW-Resume-Salvage-From-Review.py`, SHA256 `174b89fc8fea5d8360ab5ae23bdfc87ddff50bf6b00e05f0c3051926e97fe96a`, alongside `test_nw_salvage_review_resume_offline.py`, SHA256 `d7e2cda23763b05a4a5f5c0aedc8987d0b60037a4c6da527af10b12e9bd0eba3`. **These Python source files are NOT_PERSISTED as GitHub source** in this documentation-only change; they are downloadable from this conversation. No live Windows model/CLI calls in this preparation.
+Standalone **chat artifact** `NW-Resume-Salvage-From-Review.py`, SHA256 `4a0ae9610e4c9596ec69303c3a33f8c7bdc0ee42cd2a4b9f5e5e9468981a85e2`, alongside `test_nw_salvage_review_resume_offline.py`, SHA256 `b427c073802a0337d805b08100c5d9b8dd62c83c25ab59a82ce7228db11763ca`. **These Python source files are NOT_PERSISTED as GitHub source** in this documentation-only change; they are downloadable from this conversation. No live Windows model/CLI calls in this preparation.
 
 The continuation depends on exact sibling `NW-Recover-TurnLimit-v2.py` SHA256 `5ecd7454b85fe195cc6db9fe3115469433be2672e8af0c8a76065301a4573262` and `NW-Continue-Repair-v2.py` SHA256 `8bf5072b52e921874bf24ffc0417a2aee59c56b1965b887bf8362d250029af3d`. It re-attests original 3+3, the failed Claude 16-turn JSON (client-estimated USD 2.1939292), original/consumed one-use claims, archived prior salvage claim and exact raw saved SHA/state, current full worktree inventory + two source SHA + AST before new calls, then checks native Windows Codex liveness. It NEVER changes prior claims or raw reviews; its new claim `nw-salvage-review-resume-20261206-single-use` is reserved once and cannot be reused.
 
 It accepts the saved **FAIL** `**B1: blocking.**` etc as evidence only, records a new separate attestation, and dispatches at most the **last already approved Claude + Codex pair**. Claude turn cap is 20 instead of the earlier 15 (which produced `error_max_turns`), while client estimated **USD 3 per-call** and **USD 6 cumulative newly authorized** remain unchanged. The original 2 Claude+2 Codex approval now has 1 Claude and 1 Codex attempt already consumed; no new model budget is granted. Codex remains `gpt-6.2-astra` `xhigh`, dollar charges unknown. No blind retry on error/timeout; no newly generated tests executed, no git index write/push/merge/release.
+
+**Classifier trust verification:** `windows_native_claude_result.py` is pinned by its verified **Git blob SHA-1** (not misidentified as SHA256) and the clean pinned checkout, supporting only byte-for-byte identical source or Windows Git CRLF/LF normalization. This was separately regression-tested; all other source changes are rejected.
 
 The controller has fail-closed checks for out-of-scope writes, repeated code/review hashes, missing/contradictory B1–B4 disposition, global decision, authorizations, candidate AST, and nonzero model exit. An advisory PASS leads only to owner final review, NOT a release. Post-model worktree monitoring is NOT an OS sandbox guarantee.
 
@@ -39,7 +41,7 @@ The controller has fail-closed checks for out-of-scope writes, repeated code/rev
 - `python -m py_compile` PASS for controller and its dedicated test suite.
 - Controller pure `--selftest` PASS.
 - Exact ZIP fixture review/state SHA and all four Markdown blocker dispositions validated.
-- `python -m unittest -q test_nw_continue_repair_v2_offline test_nw_turnlimit_salvage_v2_offline test_nw_salvage_review_resume_offline`: **80/80 OFFLINE simulated-provider and parser tests PASS**, including replay/duplicate, claim reuse, global decision, cost overshoot, out-of-scope writes and both final FAIL and advisory PASS outcomes.
+- `python -m unittest -q test_nw_continue_repair_v2_offline test_nw_turnlimit_salvage_v2_offline test_nw_salvage_review_resume_offline`: **81/81 OFFLINE simulated-provider and parser tests PASS**, including replay/duplicate, claim reuse, global decision, cost overshoot, out-of-scope writes and both final FAIL and advisory PASS outcomes.
 - The script has **NOT been executed on the owner's Windows host** and no new provider calls have been made. The ZIP is historical evidence; preflight must check the actual live local files.
 
 ## Owner action
