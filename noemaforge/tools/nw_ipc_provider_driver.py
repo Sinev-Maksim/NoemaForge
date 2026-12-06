@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import stat
+import tempfile
 import time
 from typing import Protocol
 
@@ -80,7 +81,10 @@ class PinnedSubprocessBackend:
         require(0 < timeout_sec <= 3600 and type(timeout_sec) is int, 'BAD_TIMEOUT')
         require(len(prompt.encode('utf-8')) <= MAX_PROMPT_BYTES, 'PROMPT_TOO_LARGE')
         exe = Path(self.argv[role][0]); require(exe.is_file() and not exe.is_symlink(), 'CLI_EXE_MISSING')
-        require(sha256(exe.read_bytes()).hexdigest() == self.exe_hashes[role], 'CLI_EXE_HASH_CHANGED')
+        # Hash pinned provider binaries with the bounded regular-file probe:
+        # never allocate executable-size buffers in process memory.
+        actual_exe_sha, _ = bounded_regular_hash(exe, 200_000_000)
+        require(actual_exe_sha == self.exe_hashes[role], 'CLI_EXE_HASH_CHANGED')
         require(output.parent.is_dir() and not output.parent.is_symlink() and
                 not output.exists() and not output.is_symlink(), 'CLI_LOG_PATH_NOT_FRESH')
         require(cwd.is_dir() and not cwd.is_symlink(), 'CLI_WORKSPACE_NOT_PLAIN_DIR')
@@ -126,13 +130,24 @@ def parse_review(text: str) -> tuple[str, str, list[str]]:
     require(lines[-1].strip() == 'GLOBAL_DECISION: ' + globals_[0],
             'REVIEW_GLOBAL_DECISION_NOT_FINAL')
     d = {}
-    pattern = re.compile(r'^\s*(?:[-*]\s*)?(?:\*\*)?(B[1-4]):\s*(blocking|resolved|untested)\b', re.I)
+    pattern = re.compile(r'^\s*(?:[-*]\s*)?(?:\*\*)?(B[1-4]):\s*(blocking|resolved|untested)(?=\s|[.*;]|$)', re.I)
+    plausible = re.compile(r'^\s*(?:[-*]\s*)?(?:\*\*)?B[1-4]:', re.I)
     for ln in lines:
         x = pattern.match(ln)
         if x:
             name, disposition = x.group(1).upper(), x.group(2).lower()
+            # Never silently interpret a malformed/contradictory disposition
+            # as a successful review. Prose with a repeated disposition is
+            # also ambiguous and must be revised by the reviewer.
+            suffix = ln[x.end():]
+            require(re.search(r'\bB[1-4]:\s*(blocking|resolved|untested)\b', suffix, re.I) is None,
+                    'REVIEW_CONTRADICTORY_DISPOSITION_TEXT')
             require(name not in d, 'DUPLICATE_REVIEW_DISPOSITION')
             d[name] = disposition
+        elif plausible.match(ln):
+            # Unrecognized dispositions remain missing under the original
+            # REVIEW_MISSING_BLOCKERS typed contract.
+            continue
     require(set(d) == EXPECTED_BLOCKERS, 'REVIEW_MISSING_BLOCKERS')
     blockers = sorted(x for x, val in d.items() if val != 'resolved')
     if verdict == 'PASS':
@@ -142,20 +157,48 @@ def parse_review(text: str) -> tuple[str, str, list[str]]:
     return verdict, globals_[0], blockers
 
 
+def _require_plain_source_parents(worktree: Path, rel: Path):
+    """Reject symlink/junction ancestors before resolving any code/test path."""
+    require(worktree.is_dir() and not worktree.is_symlink() and
+            not getattr(worktree, 'is_junction', lambda: False)(),
+            'WORKTREE_PATH_ROOT_UNSAFE')
+    here = worktree
+    for part in rel.parts[:-1]:
+        require(part not in ('.', '..') and part, 'WORKTREE_PATH_COMPONENT_INVALID')
+        here = here / part
+        require(here.is_dir() and not here.is_symlink() and
+                not getattr(here, 'is_junction', lambda: False)(),
+                'WORKTREE_PATH_COMPONENT_UNSAFE')
+
+
 def statically_validate(worktree: Path, baseline_test_sha256: str, expected_source: Path,
                         expected_test: Path):
     """Pre/post check: generated tests remain immutable, no unbounded code import."""
     import ast
+    _require_plain_source_parents(worktree, expected_source)
+    _require_plain_source_parents(worktree, expected_test)
     source = worktree / expected_source
     test = worktree / expected_test
-    require(source.is_file() and not source.is_symlink(), 'SOURCE_NOT_PLAIN_FILE')
-    require(test.is_file() and not test.is_symlink(), 'TEST_NOT_PLAIN_FILE')
+    require(source.is_file() and not source.is_symlink() and
+            not getattr(source, 'is_junction', lambda: False)(), 'SOURCE_NOT_PLAIN_FILE')
+    require(test.is_file() and not test.is_symlink() and
+            not getattr(test, 'is_junction', lambda: False)(), 'TEST_NOT_PLAIN_FILE')
     require(test.stat().st_size < 1_000_000 and source.stat().st_size < 1_000_000,
             'SOURCE_OR_TEST_TOO_LARGE')
-    require(sha256(test.read_bytes()).hexdigest() == baseline_test_sha256,
+    test_data = test.read_bytes()
+    require(sha256(test_data).hexdigest() == baseline_test_sha256,
             'IMMUTABLE_TESTS_CHANGED')
-    ast.parse(source.read_text(encoding='utf-8-sig'))
-    return sha256(source.read_bytes()).hexdigest()
+    # Parse/hash the SAME bytes. Separate text and binary reads could observe
+    # different source revisions across a concurrent in-place edit.
+    src_before = source.stat()
+    source_data = source.read_bytes()
+    src_after = source.stat()
+    require((src_before.st_dev, src_before.st_ino, src_before.st_size, src_before.st_mtime_ns) ==
+            (src_after.st_dev, src_after.st_ino, src_after.st_size, src_after.st_mtime_ns) and
+            len(source_data) == src_before.st_size,
+            'SOURCE_CHANGED_DURING_STATIC_VALIDATION')
+    ast.parse(source_data.decode('utf-8-sig'))
+    return sha256(source_data).hexdigest()
 
 
 def bounded_regular_hash(target: Path, remaining_bytes: int) -> tuple[str, int]:
@@ -201,7 +244,11 @@ def exact_inventory(root: Path) -> dict[str, str]:
     total_bytes = 0
     for folder, dirs, files in os.walk(root, topdown=True, followlinks=False):
         parent = Path(folder)
-        dirs[:] = sorted(d for d in dirs if d != '.git')
+        # Only the actual root .git administration directory is excluded.
+        # Silently skipping a nested .git would let a provider hide mutations
+        # outside the exact worktree inventory without raising an error.
+        require(not (parent != root and '.git' in dirs), 'NESTED_GIT_DIRECTORY_FORBIDDEN')
+        dirs[:] = sorted(d for d in dirs if not (parent == root and d == '.git'))
         for d in dirs:
             require(not (parent / d).is_symlink() and
                     not getattr((parent / d), 'is_junction', lambda: False)(),
@@ -227,12 +274,16 @@ def exact_git_identity(root: Path) -> tuple[str, bytes]:
     """Record HEAD and porcelain -z including untracked files, without index writes."""
     def go(*args):
         try:
-            r = subprocess.run(['git', '-C', str(root), *args], stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL, check=False, timeout=15, shell=False)
+            # Never pipe unbounded git output into memory before measuring it.
+            with tempfile.TemporaryFile() as output:
+                r = subprocess.run(['git', '-C', str(root), *args], stdout=output,
+                                   stderr=subprocess.DEVNULL, check=False, timeout=15, shell=False)
+                length = output.tell()
+                require(r.returncode == 0 and length <= 500_000, 'GIT_PROVENANCE_FAIL')
+                output.seek(0)
+                return output.read()
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ValueError('GIT_READONLY_UNAVAILABLE') from exc
-        require(r.returncode == 0 and len(r.stdout) <= 500_000, 'GIT_PROVENANCE_FAIL')
-        return r.stdout
     top = go('rev-parse', '--show-toplevel').decode('utf-8').strip()
     require(Path(top).resolve() == root.resolve(), 'GIT_WORKTREE_ROOT_MISMATCH')
     head = go('rev-parse', 'HEAD').decode('ascii').strip()
