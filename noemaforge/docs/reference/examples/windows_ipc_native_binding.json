@@ -1,0 +1,7 @@
+{
+  "id": "nw-ipc-afpipe",
+  "git_base_sha1": "899b5dfc55f1911aa4a8094db9cff6f5e60fce54",
+  "allowed_paths": ["noemaforge/src/windows_toolproxy_ipc.py"],
+  "immutable_tests": true,
+  "required_gates": ["B1", "B2", "B3", "B4"]
+}
