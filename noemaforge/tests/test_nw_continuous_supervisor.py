@@ -4,10 +4,13 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
+# Import correctly when run from the NoemaForge repository test tree.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import nw_continuous_supervisor as nw
 
 
