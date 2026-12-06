@@ -230,6 +230,14 @@ An offline repository-shaped suite with exact frozen v3.8.5 private test fixture
 
 **Remaining P0 gates:** actual read-only owner Windows host probe may fail closed if source changed since owner archived Codex FAIL (no rewrite/bypass), new-base trusted provider adapter, OS sandbox/Windows native acceptance, Scheduler/service restart test, finite owner-approved rolling cloud budget. Existing final 1 Claude+1 Codex approval was not consumed or renewed in Stage4. No new models or NF-native calls, no generated host tests, no merge/release, `PROVIDER_DISPATCH=DISABLED`, `release=BLOCKED`.
 
+## 2026-12-06 real Windows read-only IPC Stage4 probe: exact saved source and 2,376-entry worktree PASS
+
+**VERIFIED_OPERATOR_OUTPUT:** Owner first verified actual Windows Downloads evidence ZIP SHA, then executed `noemaforge/tools/nw_ipc_execution_bridge.py` with that file and an original IPC worktree. Two successive invocations returned exactly `IPC_EXTERNAL_LAB_EVIDENCE_ATTESTED_NO_DISPATCH` with `git_head_sha1=899b5dfc55f1911aa4a8094db9cff6f5e60fce54`, two changed allowlisted paths, source SHA256 `a326f28fde113d64592c8456a92861650341349f79456a033229d54d833ead7a`, test SHA256 `5d1eafe4747091da072692ff652b14c25015d94df613711fade2abd59ef7dfa3`, and `verified_worktree_inventory_files=2376`. Evidence matches saved independent **FAIL B1–B4**, review SHA256 `da77c989f4fef5c1a457c664f1a4c7758293b01e96f277488fb812d303f42924` and state SHA256 `e552f648ca7ce572975ca75fb2eaef2dc41e26872d065c58df6b867bd8235bb4`. Artifact root ZIP was previously byte-verified at SHA256 `2a57f7d1de4f2daea06b7d0bc91f8c9e2e5e14dcde18947b3f6e7823cf5e22cb`.
+
+**What changed:** the earlier `INPUT_NOT_PLAIN_FILE` was simply an unavailable original ZIP path and is now **resolved with host evidence**; actual pinned-source and full-inventory provenance is verified. **What did not change:** both reports concern the exact same candidate, so no additional independent review, code fix, product iteration, or test run is evidenced. Report explicitly declares `provider_calls_executed_by_probe=0`, `provider_execution_authorized=false`, `generated_tests_executed_by_probe=false`, `native_runner_compatible=false`, `nf_native_calls_authorized=0`, `release=BLOCKED`. The real Windows `IPC_BIND` event has **not yet been recorded**, and persistent provider dispatch/sandbox/rolling authorization is not implemented. Previously approved external remaining allowance remains at most 1 Claude+1 Codex; do not renew or consume it implicitly.
+
+The next safe transition is a one-time registration + durable `IPC_BIND` import + ledger verification/heartbeat, separate from actual code execution. P0 [#366](https://github.com/Sinev-Maksim/NoemaForge/issues/366) updated; `NW_CONTEXT.md` commit `95f207eace63297c3f4bc3b839a6b93c104fccab` GitHub readback PASS.
+
 ## Current deployment and security boundaries
 
 ## 2026-12-05 Codex Command Center confirms inactive, while blanket process gate blocks
