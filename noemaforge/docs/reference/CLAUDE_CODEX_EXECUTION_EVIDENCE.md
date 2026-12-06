@@ -279,6 +279,31 @@ Actual program mechanics: check `IPC_BIND` + `IPC_HANDOFF` and no unknown old ca
 
 **2026-12-06 final packaging correction:** V8–V14 distribution root README was updated to reflect the final 144 tests instead of a historical Stage7/129-tests heading. Rebuilt 44-member ZIP SHA256 `f5ee77a86db2610b79fd61064f609d1e714b6d67eaa8a1fb9aa73b57a7817197` re-verified against per-file manifest and ZIP CRC. Version source/checkpoint SHA lineage remained unchanged; no provider/model calls, host changes, merge or release. `NW_CONTEXT.md` corrected at commit `7cd4c3eac323f128899d79aef7d6662dfaa10a56`, GitHub readback PASS.
 
+## 2026-12-06 — Second ten sequential engineering steps, V15–V21 offline verifications
+
+**Source / test work only:** Owner authorized an additional ten engineering steps, **not additional model calls, cloud actions, Windows native generated-code tests, merging or release**. Read exact previous V14 archive SHA256 `f5ee77a86db2610b79fd61064f609d1e714b6d67eaa8a1fb9aa73b57a7817197` and GitHub source/context, executed baseline **144/144** offline tests with private exact frozen NW v3.8.5 and saved Codex FAIL ZIPs **read-only**, then seven incremental local source/test snapshots **V15–V21** with full passing suites **145,146,147,148,149,150,151 tests respectively; zero skips**. Last full rerun 151/151 PASS, `compileall` PASS.
+
+- V15: manually started `serve` no longer invokes a worker for already terminal goal/recursion/global-decision tasks, nor continues the loop after all tasks become terminal.
+- V16: same-line contradictory B1–B4 disposition text rejected while preserving prior invalid/missing disposition type.
+- V17: nested `.git` subtree now fails instead of being silently omitted from the exact worktree inventory.
+- V18: source and immutable-test parent symlinks/junctions rejected.
+- V19: same exact source bytes used for AST and SHA, with stat before/after drift canary.
+- V20: bounded Git `stdout` via temporary file before Python RAM read; no unbounded PIPE.
+- V21: stream/size bounded hash of pinned provider executable.
+
+**GitHub Draft PR #365 persisted, readback matched exact local `git hash-object` for all 5 final files:**
+`nw_continuous_supervisor.py` commit `92bee16b1881b6af1d8b9513bd20d17696524587`, blob `85771f793898fc9db183aa89b0841e7982ef6588`;
+`nw_ipc_provider_driver.py` commit `8693f946c907dd3372dd98feb3cea0144a714c76`, blob `85d1ab23260a9626c093a5829ce2b4cf74b855f9`;
+`test_nw_ipc_v15_v21.py` commit `4bc852eaeee3145cfc6c1eec18794b2a2673ecfa`, blob `ecf0a1d7b566874135793f37630d8916ab1b65cb`;
+report commit `0acdb3205569efe8546bbeaf4fa09e6d0ff47eec`, blob `ec5679c37b473ed6cbccf5c0ad3ae9c593b7383f`;
+seven snapshot SHA lineage commit `02f496e396dfe68da0a54ff05204ec2ab73b1a6c`, blob `a081b7d23f3e1bb5b357332a99268588cfdbba56`. Lineage head `77efd4551f1683358067b88f70eb7216120d513efaf4cc447b9676cfd79b348e`.
+
+**Distributable:** `NW-Continuous-Supervisor-V15-V21.zip`, SHA256 `44f7f138a10d968609c750e8a3a2f88d88a6de0f6a581b7f981f94b51d984209`, 44 entries, all SHA256 member hashes/ZIP CRC verified. Contains final code, seven historical snapshots, patch and lineage; contains **no** frozen native ZIP or saved private Codex/Windows files.
+
+These are seven local version snapshots and ten real engineering steps, **not seven provider calls or accepted release versions**. **No V21 Windows target-host execution**. Prior owner Stage4 Windows `IPC_BIND seq2` remains verified, later host `IPC_HANDOFF` not attested. Provider flag false; real Windows sandbox, trusted cost classifier, separate owner rolling spend approval and compatible current-base Native NW adapter still BLOCKED. Old remaining at most one Claude+Codex finite allowance unchanged and not consumed. Owner manual foreground launch; no scheduler/service/watchdog. No external model/cloud/NF-native calls, host generated-code tests, merge or release; `release=BLOCKED`.
+
+`NW_CONTEXT.md` corrected, saved, GitHub readback PASS commit `fc2baf9b561921a736bb8fa7c64c43531441de1f`. [Issue #366](https://github.com/Sinev-Maksim/NoemaForge/issues/366) updated.
+
 ## Current deployment and security boundaries
 
 ## 2026-12-05 Codex Command Center confirms inactive, while blanket process gate blocks
