@@ -260,6 +260,23 @@ Actual program mechanics: check `IPC_BIND` + `IPC_HANDOFF` and no unknown old ca
 
 **Hard boundaries still BLOCKED:** actual Windows sandbox/host OS containment and fault-injection negative control; authenticated owner rolling spend approval and trusted actual CLI usage parser; current-base Native NW adapter; native Windows deterministic tests and external independent security review; release/merge authorization. **NO real Windows Stage7 execution, external/cloud model calls, generated product tests on host, NF-native calls, merge or release**. `NW_CONTEXT.md` updated readback-verified at commit `8256bb1cb1bdd029d25c9b733bc5ee0637786c69`; `PROVIDER_DISPATCH=DISABLED`, `release=BLOCKED`.
 
+## 2026-12-06 ten sequential engineering steps, seven V8–V14 source snapshots
+
+**SOURCE_PERSISTED/OFFLINE_TESTED / no billable provider calls in this change.** Owner asked for ten steps carried out sequentially, with seven extrapolated versions. On the exact Stage7 ZIP local baseline, ran **129/129 tests PASS** first, then implemented **seven actual incremental source snapshots**, each with a complete offline regression pass: V8 **132/132** (reviewer final-line global decision), V9 **135/135** (bounded streaming regular-file/worktree SHA and link/replacement checks), V10 **138/138** (strict CLI arguments, role pin coverage, output-dir checks), V11 **139/139** (close cross-work-item grant reuse), V12 **141/141** (typed provider receipts and bounded output files), V13 **142/142** (exact SHA/reviewer B1–B4 evidence requirements), V14 **144/144** (composite budget/quota for implementer + independent reviewer checked BEFORE the first possible paid call). Thus **+15 net offline tests**; all seven snapshots have SHA256 and predecessor lineage.
+
+**GitHub Draft PR #365 persisted and exact-content readback checked:**
+- `noemaforge/tools/nw_ipc_provider_driver.py` final V14 commit `8dd7ce74e47753409811f3e78ee17e47718922b5`, Git blob `287d6b0ec89633fa2b113fb6832d65285813751b`;
+- `noemaforge/tests/test_nw_ipc_provider_driver.py` commit `6c8f3266523f131a76ef1922bfdb5bc6541323e5`, blob `c8137c8251534993300dc467710765f03257c887`;
+- new `noemaforge/tests/test_nw_ipc_driver_hardening.py` commit `90a81b698756d249671b6f395b96c06ce31f546e`, blob `97c4b92105321f67f2debbf8d33c2ef41feae7c1`;
+- report `noemaforge/docs/reference/NW_10_STEPS_V8_V14_20261206.md` commit `2ddc36a904893f7e032de845f1f2ccd696802125`;
+- source snapshots SHA lineage `noemaforge/docs/reference/NW_V8_V14_VERSION_LINEAGE_20261206.json` commit `8ae0c607958b612ebd60a4c521ead5b7513beb98`, lineage head SHA256 `1af88de711ca9beade3bce1cc59ff3c9b1ee75ec943137fbb54361f05f4025c7`.
+
+**Bundle integrity:** `NW-Continuous-Supervisor-V8-V14.zip`, SHA256 `5f51d52a8fb13449cb43fe67aa2cf1828a5e31854a12f27e4031728221c455c8`, 44 entries including seven historical code+test snapshots, final deliverable, SHA256 manifest, offline summary and source diff. The separate original private Night Watch frozen ZIP and historical Codex FAIL ZIP **are NOT embedded**, and were used only as local readonly regression fixtures. Stage7→V14 code diff preserved in user bundle; no source changes beyond the IPC provider driver and its tests in this task.
+
+**Do not overinterpret:** This is ten real tool-verified engineering actions, seven incremental **local versions** and **one consolidated final V14**; not seven deployed releases, not seven actual Claude/Codex review cycles, not an assurance of production risk reduction. All validation here was **offline**, not owner-host Windows. Original Stage4 Windows `IPC_BIND seq2` provenance remains historically verified; Stage6 host `IPC_HANDOFF` not attested. External provider model calls **0** in this task, existing last at most one Claude+Codex finite grant was **not consumed/renewed**. Native NW v3.8.5 Git base still mismatches IPC; Windows sandbox and target native tests, current-base Native NW trusted adapter, authoritative CLI usage/cost and owner rolling spend approval remain unverified. Default `provider_execution_enabled=false` and `trusted_native_adapter_attested=false` unchanged; no NF-native calls, cloud model execution, tests of generated product code on host, merge or release. P0 [#366](https://github.com/Sinev-Maksim/NoemaForge/issues/366) remains open, `release=BLOCKED`. Owner manually starts foreground `serve` and restarts it manually after reboot.
+
+`NW_CONTEXT.md` updated in the same project context branch at commit `d33030a558fe35f3b5921619f77eaeeb07e444fa`, GitHub readback PASS.
+
 ## Current deployment and security boundaries
 
 ## 2026-12-05 Codex Command Center confirms inactive, while blanket process gate blocks
