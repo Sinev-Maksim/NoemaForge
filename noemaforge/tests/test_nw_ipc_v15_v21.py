@@ -96,3 +96,4 @@ class V21ExecutableHash(unittest.TestCase):
                                          output=root/'out.log',timeout_sec=60)
             self.assertEqual(receipt.output_sha256,hashlib.sha256(b'fake-output').hexdigest())
             self.assertIsNone(receipt.estimated_usd)
+
