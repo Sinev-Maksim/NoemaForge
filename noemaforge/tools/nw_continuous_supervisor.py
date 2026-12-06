@@ -560,13 +560,27 @@ class Supervisor:
         with self.ledger.lease():
             return self._tick_locked()
 
-    def serve(self, *, poll_seconds=30, max_ticks=None):
+    def serve(self, *, poll_seconds=30, max_ticks=None, trusted_round_hook=None):
+        """One manually started foreground loop with optional *internal* worker.
+
+        The CLI cannot specify or dynamically import a worker. Enabling one
+        requires a separately reviewed, hash-pinned trusted adapter and owner
+        cost/sandbox grant. No autostart, service, scheduler or watchdog.
+        """
         require(type(poll_seconds) is int and 1 <= poll_seconds <= 3600, 'BAD_POLL_INTERVAL')
         require(max_ticks is None or type(max_ticks) is int and max_ticks > 0, 'BAD_MAX_TICKS')
-        # Exclusive OS lock is held for the ENTIRE daemon lifetime, not each tick.
+        if trusted_round_hook is not None:
+            require(POLICY['provider_execution_enabled'] is True and
+                    POLICY['trusted_native_adapter_attested'] is True,
+                    'TRUSTED_IPC_ROUND_HOOK_NOT_ENABLED')
+        # Exclusive OS lock is held for the ENTIRE foreground session, including calls.
         with self.ledger.lease():
             count = 0
             while True:
+                if trusted_round_hook is not None:
+                    # No remote dispatch can be triggered from CLI flags. A
+                    # production hook must attest host+spend on EVERY call.
+                    trusted_round_hook(self)
                 print(json.dumps(self._tick_locked(), sort_keys=True), flush=True)
                 count += 1
                 if max_ticks is not None and count >= max_ticks:
