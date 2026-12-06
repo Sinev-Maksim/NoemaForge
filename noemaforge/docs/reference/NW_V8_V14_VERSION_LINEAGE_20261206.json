@@ -1,0 +1,175 @@
+{
+  "apiVersion": "nw.local-version-provenance/v1",
+  "source": "Stage7 ZIP SHA256 612b0c819e184596e816e7a4a0a887aa911d5e4b2d4e6e0aa13ed0e670d8b3a5",
+  "snapshots": [
+    {
+      "version": "V8",
+      "description": "Review final-decision and markdown disposition integrity",
+      "tests": "132/132 PASS",
+      "files": [
+        {
+          "path": "noemaforge/tools/nw_ipc_provider_driver.py",
+          "sha256": "718ad1ebee58fd244bcd9ab69155a57eb0b48710932c2cb63b8a32889443872c",
+          "bytes": 19863
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_provider_driver.py",
+          "sha256": "57a88f5997c832b5faa277fa8984d8d1a3b5d0b762224c732ea20509ac14aabc",
+          "bytes": 13283
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_driver_hardening.py",
+          "sha256": "b0e22888a6112653abe9d10f37e0c99ca81bb5a913ddf44859523bf4085e6aa5",
+          "bytes": 1116
+        }
+      ],
+      "predecessor_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "record_sha256": "50e8cf2387e150aa0aacd19794de0f6f2562a255dbf2e035274e640340d38df3"
+    },
+    {
+      "version": "V9",
+      "description": "Bounded streamed whole-worktree SHA and link/replacement detection",
+      "tests": "135/135 PASS",
+      "files": [
+        {
+          "path": "noemaforge/tools/nw_ipc_provider_driver.py",
+          "sha256": "6a002e1ea976ec6cc831f8b1926cbf63b0357e485bfabc371298b898b0743dc8",
+          "bytes": 21250
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_provider_driver.py",
+          "sha256": "57a88f5997c832b5faa277fa8984d8d1a3b5d0b762224c732ea20509ac14aabc",
+          "bytes": 13283
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_driver_hardening.py",
+          "sha256": "a3f8883e1dd0bd0a90063efd74902a7b3733d2da96fc0d5a02b1b72e5c10a8c8",
+          "bytes": 2434
+        }
+      ],
+      "predecessor_sha256": "50e8cf2387e150aa0aacd19794de0f6f2562a255dbf2e035274e640340d38df3",
+      "record_sha256": "976365d4b10344479d0947f7c78f7a972734156bf689f8b5caf7810620beb25d"
+    },
+    {
+      "version": "V10",
+      "description": "Pinned provider CLI arguments and output parent fail-close checks",
+      "tests": "138/138 PASS",
+      "files": [
+        {
+          "path": "noemaforge/tools/nw_ipc_provider_driver.py",
+          "sha256": "200e301f7e16fd0da016b446439b0e6c47b5279db2f5ebfd093c732299e01a94",
+          "bytes": 21552
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_provider_driver.py",
+          "sha256": "57a88f5997c832b5faa277fa8984d8d1a3b5d0b762224c732ea20509ac14aabc",
+          "bytes": 13283
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_driver_hardening.py",
+          "sha256": "13e0543f34bd609776fb0ec2c9b889ded8194e4414d7864c91360aad5a92b745",
+          "bytes": 4221
+        }
+      ],
+      "predecessor_sha256": "976365d4b10344479d0947f7c78f7a972734156bf689f8b5caf7810620beb25d",
+      "record_sha256": "0c77d37c9da99e6ab63cf916c04f50b8ad3fd89c13563450fdc1b01a047f16bd"
+    },
+    {
+      "version": "V11",
+      "description": "Bind every provider RESERVE to exact work_item_id, reject cross-task grant",
+      "tests": "139/139 PASS",
+      "files": [
+        {
+          "path": "noemaforge/tools/nw_ipc_provider_driver.py",
+          "sha256": "98754d3cc3a2b5ec38d5c7efd9f44c64854ae650b3fec2bbabdf6d2672837fea",
+          "bytes": 21635
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_provider_driver.py",
+          "sha256": "cdcf50db99ae20c2c316bd757838476b17ed6d82ce7d71101875432c17157e45",
+          "bytes": 14289
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_driver_hardening.py",
+          "sha256": "13e0543f34bd609776fb0ec2c9b889ded8194e4414d7864c91360aad5a92b745",
+          "bytes": 4221
+        }
+      ],
+      "predecessor_sha256": "0c77d37c9da99e6ab63cf916c04f50b8ad3fd89c13563450fdc1b01a047f16bd",
+      "record_sha256": "1a5be4f069cd664dea338eeadb9c36b36a6bddfc46fc6774610b5974a244dedf"
+    },
+    {
+      "version": "V12",
+      "description": "Exact provider receipt types and bounded immutable logs before SETTLE",
+      "tests": "141/141 PASS",
+      "files": [
+        {
+          "path": "noemaforge/tools/nw_ipc_provider_driver.py",
+          "sha256": "a49696f47491562316eab51c0ec991554d4ae128fcca352ca54daeb52c54b6e6",
+          "bytes": 22374
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_provider_driver.py",
+          "sha256": "15d2e29616026b1874472c08c4c3243873871efbb15f75f955c4be71f72cd381",
+          "bytes": 15532
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_driver_hardening.py",
+          "sha256": "13e0543f34bd609776fb0ec2c9b889ded8194e4414d7864c91360aad5a92b745",
+          "bytes": 4221
+        }
+      ],
+      "predecessor_sha256": "1a5be4f069cd664dea338eeadb9c36b36a6bddfc46fc6774610b5974a244dedf",
+      "record_sha256": "08c7fa575290390decafb24b6de92f71b4760eccca38939829932664916578e4"
+    },
+    {
+      "version": "V13",
+      "description": "Exact SHA reviewer prompt with full B1-B4 evidence instructions",
+      "tests": "142/142 PASS",
+      "files": [
+        {
+          "path": "noemaforge/tools/nw_ipc_provider_driver.py",
+          "sha256": "7a78bb6d82f488b25911a89c148b99841d98f51acee50dc710769b911ba659cc",
+          "bytes": 23627
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_provider_driver.py",
+          "sha256": "39337addf938c95fc3fd37f3dee152c1e4d84d6db37020aef8781ebafc9836dc",
+          "bytes": 16384
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_driver_hardening.py",
+          "sha256": "13e0543f34bd609776fb0ec2c9b889ded8194e4414d7864c91360aad5a92b745",
+          "bytes": 4221
+        }
+      ],
+      "predecessor_sha256": "08c7fa575290390decafb24b6de92f71b4760eccca38939829932664916578e4",
+      "record_sha256": "009f280d608fd83eb012538edd0293bc836335369b7dda474d80c9ec2672f7d7"
+    },
+    {
+      "version": "V14",
+      "description": "Preflight entire implementer+reviewer budget before first billable attempt",
+      "tests": "144/144 PASS",
+      "files": [
+        {
+          "path": "noemaforge/tools/nw_ipc_provider_driver.py",
+          "sha256": "5798c593d19b67c7ba563045eab306b67e464545509eaa8d1229ddfd91256543",
+          "bytes": 25070
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_provider_driver.py",
+          "sha256": "a12e2f424c2fbd02d211c51d9646fa03017bd880715319fecfbe20938fad1c53",
+          "bytes": 18115
+        },
+        {
+          "path": "noemaforge/tests/test_nw_ipc_driver_hardening.py",
+          "sha256": "13e0543f34bd609776fb0ec2c9b889ded8194e4414d7864c91360aad5a92b745",
+          "bytes": 4221
+        }
+      ],
+      "predecessor_sha256": "009f280d608fd83eb012538edd0293bc836335369b7dda474d80c9ec2672f7d7",
+      "record_sha256": "1af88de711ca9beade3bce1cc59ff3c9b1ee75ec943137fbb54361f05f4025c7"
+    }
+  ],
+  "lineage_head": "1af88de711ca9beade3bce1cc59ff3c9b1ee75ec943137fbb54361f05f4025c7"
+}

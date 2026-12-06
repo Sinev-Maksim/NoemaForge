@@ -1,0 +1,90 @@
+{
+  "base": "V14",
+  "steps": [
+    {
+      "version": "V15",
+      "change": "terminal task stops foreground serve without another provider attempt",
+      "tests_passed": 145,
+      "tests_skipped": 0,
+      "file_sha256": {
+        "noemaforge/tools/nw_ipc_provider_driver.py": "5798c593d19b67c7ba563045eab306b67e464545509eaa8d1229ddfd91256543",
+        "noemaforge/tools/nw_continuous_supervisor.py": "64360e953488ff192908991fbd4ab9ecfb7ad9d52dcf876f189ebecbb20a57f8",
+        "noemaforge/tests/test_nw_ipc_v15_v21.py": "e42dd277bfe5eff721f434b41c017cc58c41474ec6392883932bd389c4a74060"
+      },
+      "chain": "37e6d9b1ef26e721d2e4c2c8aea3d223b1f6bedfa5df39d141644296f1ba1659"
+    },
+    {
+      "version": "V16",
+      "change": "reject malformed/contradictory reviewer disposition lines",
+      "tests_passed": 146,
+      "tests_skipped": 0,
+      "file_sha256": {
+        "noemaforge/tools/nw_ipc_provider_driver.py": "3bffd1023bf946e3472eaa63a50e6fee0a054cccd8af7bad877a36a56e1fa6e5",
+        "noemaforge/tools/nw_continuous_supervisor.py": "64360e953488ff192908991fbd4ab9ecfb7ad9d52dcf876f189ebecbb20a57f8",
+        "noemaforge/tests/test_nw_ipc_v15_v21.py": "954fe129ee73895a07648defb0232fe2755d889cd1aebffce0f1ed6c8aeb315b"
+      },
+      "chain": "b2ca7828ea0b8a8623969430ca7266a430b8a76c4ff15053e6ae08768d8293a2"
+    },
+    {
+      "version": "V17",
+      "change": "reject nested .git directories omitted from whole-worktree inventory",
+      "tests_passed": 147,
+      "tests_skipped": 0,
+      "file_sha256": {
+        "noemaforge/tools/nw_ipc_provider_driver.py": "5911c192aa0b3e89d9478429f150ae23195b79d717354de9debcfec3331f14d5",
+        "noemaforge/tools/nw_continuous_supervisor.py": "64360e953488ff192908991fbd4ab9ecfb7ad9d52dcf876f189ebecbb20a57f8",
+        "noemaforge/tests/test_nw_ipc_v15_v21.py": "02676067ced4a896ebcd925d0c4ff8e4165d1b6a3b30c834d27c921e7f2c4b43"
+      },
+      "chain": "29b101955e9f7ad798920aeae1fdb86883a6e2572493550cc8296576e9641448"
+    },
+    {
+      "version": "V18",
+      "change": "reject symlinked ancestor of IPC source or immutable test",
+      "tests_passed": 148,
+      "tests_skipped": 0,
+      "file_sha256": {
+        "noemaforge/tools/nw_ipc_provider_driver.py": "e5be075aeb664ec0f3da0dfdd6a77c5588a6bb03ef6a4afb5e2d655552480287",
+        "noemaforge/tools/nw_continuous_supervisor.py": "64360e953488ff192908991fbd4ab9ecfb7ad9d52dcf876f189ebecbb20a57f8",
+        "noemaforge/tests/test_nw_ipc_v15_v21.py": "fe50192e7304df85f03429f37b880b7c17f4d08207fe3c6fe50e4bb7ec2c79c3"
+      },
+      "chain": "2998644d527cfbe8e8c73460cc22382a24757a97f6cfce72f954d252d75e0baa"
+    },
+    {
+      "version": "V19",
+      "change": "parse and hash exactly one source byte snapshot",
+      "tests_passed": 149,
+      "tests_skipped": 0,
+      "file_sha256": {
+        "noemaforge/tools/nw_ipc_provider_driver.py": "fee5085413d7e6312e5e578d43b669ed5da32a1aa74d4c81270f564c0a7b48e1",
+        "noemaforge/tools/nw_continuous_supervisor.py": "64360e953488ff192908991fbd4ab9ecfb7ad9d52dcf876f189ebecbb20a57f8",
+        "noemaforge/tests/test_nw_ipc_v15_v21.py": "8708427893acb5413ecf35c13525e0baf0ad33bef2e91fbac9df0b36e6f11cf6"
+      },
+      "chain": "83720947fbecabedb6b6881b125fb3f7e9e0bafb31fa8443b56679492c8087db"
+    },
+    {
+      "version": "V20",
+      "change": "bound git stdout before loading into Python memory",
+      "tests_passed": 150,
+      "tests_skipped": 0,
+      "file_sha256": {
+        "noemaforge/tools/nw_ipc_provider_driver.py": "1a2f9db1d57cbac4cf3a0d31a5108b8aad2e8857f4286d87fc964b15fdc425cc",
+        "noemaforge/tools/nw_continuous_supervisor.py": "64360e953488ff192908991fbd4ab9ecfb7ad9d52dcf876f189ebecbb20a57f8",
+        "noemaforge/tests/test_nw_ipc_v15_v21.py": "eb71be9bde82e0afb3d126ea6469c0169269ad0658203f63440a9b2962b23435"
+      },
+      "chain": "f77efed4bd83473f4437cb09c55e0dfe096b44c7f328012880965e4f3a3dda22"
+    },
+    {
+      "version": "V21",
+      "change": "stream hash pinned provider executable with size cap",
+      "tests_passed": 151,
+      "tests_skipped": 0,
+      "file_sha256": {
+        "noemaforge/tools/nw_ipc_provider_driver.py": "320900bc9c40a5caa8ff9e7feff1115f32045c83ef64ff55ff59ed344527254a",
+        "noemaforge/tools/nw_continuous_supervisor.py": "64360e953488ff192908991fbd4ab9ecfb7ad9d52dcf876f189ebecbb20a57f8",
+        "noemaforge/tests/test_nw_ipc_v15_v21.py": "841a32052a6ebb4931276a2bac5de335a0cc8795235b7d66cb4d9e960c4e219a"
+      },
+      "chain": "77efd4551f1683358067b88f70eb7216120d513efaf4cc447b9676cfd79b348e"
+    }
+  ],
+  "final_chain": "77efd4551f1683358067b88f70eb7216120d513efaf4cc447b9676cfd79b348e"
+}
