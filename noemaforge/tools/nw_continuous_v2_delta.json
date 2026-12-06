@@ -1,0 +1,23 @@
+{
+  "apiVersion": "noemaforge.nw-continuous-source-delta/v1",
+  "files": {
+    "nw_continuous_supervisor.py": {
+      "base_length": 21640,
+      "base_sha256": "af7aad356d0244ca5111f14db3bb8b5d02a20c6878a0ec832627289353fc08af",
+      "compressed": "noemaforge/tools/nw_continuous_supervisor.py.zlib.b64",
+      "final_length": 21813,
+      "final_sha256": "1cee980e32014ed1882180a42090fff8723292dda8d8f6d00d8f779df4416b86",
+      "new": "    def _tick_locked(self):\n        state = self.state()\n        status = 'PAUSED_RESOURCE'\n        reason = 'NATIVE_RUNNER_ADAPTER_NOT_ATTESTED_AND_NO_NEW_PROVIDER_APPROVAL'\n        if any(c['outcome'] in ('UNKNOWN_RESERVED', 'UNKNOWN') for c in state['calls'].values()):\n            status, reason = 'STOPPED_INTEGRITY', 'UNRECONCILED_PROVIDER_CALL'\n        elif state['tasks'] and all(t['status'] in END_TASK for t in state['tasks'].values()):\n            status, reason = 'WAITING_OWNER_OR_NEXT_TASK', 'NO_ELIGIBLE_TASKS'\n        heartbeat = {'apiVersion': API, 'time': utc(), 'pid': os.getpid(),\n                     'hostname': socket.gethostname(), 'status': status, 'reason': reason,\n                     'ledger_seq': state['event_count'], 'ledger_head': state['head_hash'],\n                     'provider_calls_executed_by_supervisor': 0, 'release': 'BLOCKED'}\n        atomic_json(self.ledger.heartbeat, heartbeat)\n        return heartbeat\n\n    def tick(self):\n        with self.ledger.lease():\n            return self._tick_locked()\n\n    def serve(self, *, poll_seconds=30, max_ticks=None):\n        require(type(poll_seconds) is int and 1 <= poll_seconds <= 3600, 'BAD_POLL_INTERVAL')\n        require(max_ticks is None or type(max_ticks) is int and max_ticks > 0, 'BAD_MAX_TICKS')\n        # Exclusive OS lock is held for the ENTIRE daemon lifetime, not each tick.\n        with self.ledger.lease():\n            count = 0\n            while True:\n                print(json.dumps(self._tick_locked(), sort_keys=True), flush=True)\n                count += 1\n                if max_ticks is not None and count >= max_ticks:\n                    break\n                time.sleep(poll_seconds)\n",
+      "old": "    def tick(self):\n        with self.ledger.lease():\n            state = self.state()\n            status = 'PAUSED_RESOURCE'\n            reason = 'NATIVE_RUNNER_ADAPTER_NOT_ATTESTED_AND_NO_NEW_PROVIDER_APPROVAL'\n            if any(c['outcome'] in ('UNKNOWN_RESERVED', 'UNKNOWN') for c in state['calls'].values()):\n                status, reason = 'STOPPED_INTEGRITY', 'UNRECONCILED_PROVIDER_CALL'\n            elif state['tasks'] and all(t['status'] in END_TASK for t in state['tasks'].values()):\n                status, reason = 'WAITING_OWNER_OR_NEXT_TASK', 'NO_ELIGIBLE_TASKS'\n            heartbeat = {'apiVersion': API, 'time': utc(), 'pid': os.getpid(),\n                         'hostname': socket.gethostname(), 'status': status, 'reason': reason,\n                         'ledger_seq': state['event_count'], 'ledger_head': state['head_hash'],\n                         'provider_calls_executed_by_supervisor': 0, 'release': 'BLOCKED'}\n            atomic_json(self.ledger.heartbeat, heartbeat)\n        return heartbeat\n\n    def serve(self, *, poll_seconds=30, max_ticks=None):\n        require(type(poll_seconds) is int and 1 <= poll_seconds <= 3600, 'BAD_POLL_INTERVAL')\n        require(max_ticks is None or type(max_ticks) is int and max_ticks > 0, 'BAD_MAX_TICKS')\n        count = 0\n        while True:\n            print(json.dumps(self.tick(), sort_keys=True), flush=True)\n            count += 1\n            if max_ticks is not None and count >= max_ticks:\n                break\n            time.sleep(poll_seconds)\n"
+    },
+    "test_nw_continuous_supervisor.py": {
+      "base_length": 10539,
+      "base_sha256": "a1a093b67806a7d887a06dc7dbe155c93ab5e5dae42890d29fe1504e94c95e15",
+      "compressed": "noemaforge/tests/test_nw_continuous_supervisor.py.zlib.b64",
+      "final_length": 10831,
+      "final_sha256": "dbdbf404c5e371f922b1d650e6f52f3616280b705c8cfadeae40f30e88eaa078",
+      "new": "    def test_daemon_exclusive_lease_lifetime(self):\n        # Simulates a second 24/7 supervisor while first has the OS lease.\n        with self.sup.ledger.lease():\n            with self.assertRaises(RuntimeError):\n                nw.Supervisor(self.root).serve(poll_seconds=1, max_ticks=1)\n\n    def test_grant_rejected_without_owner(self):",
+      "old": "    def test_grant_rejected_without_owner(self):"
+    }
+  }
+}
