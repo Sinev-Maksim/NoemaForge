@@ -1,7 +1,7 @@
 # Night Watch — Continuous Development 24/7 contract (2026-12-06)
 
 **Status: OWNER-DIRECTED GOAL / PROPOSED IMPLEMENTATION, NOT YET DEPLOYED.**
-This is a binding target behavior for a future external-lab/Native NW integrated supervisor, NOT a new approval for cloud/model calls, Windows executable tests, NF-native privilege, commits, merge, or release.
+This is a binding target behavior for a future external-lab/Native NW integrated supervisor, NOT a new approval for cloud/model calls, Windows executable tests, NF-native privilege, commits, merge, or release. **Owner refinement (2026-12-06): run manually once per powered-on Windows session. No Task Scheduler, Windows service, boot/logon autostart, watchdog or separate heartbeat health-check. After reboot, owner restarts manually.**
 
 ## 1. Owner intent and correction
 
@@ -58,7 +58,7 @@ Set:
 
 ## 5. True 24/7 host and crash continuity
 
-Use **one persistent authoritative state machine** with an exclusive host lease. Windows Task Scheduler (start at boot/sign-in) or a supervised Windows service launches it; a heartbeat is periodically written to a durable, atomic state store. The program resumes after restart from the last fully attested checkpoint and reserved provider-call ledger. Two concurrent supervisors or `codex exec/resume` must fail closed.
+Use **one persistent authoritative state machine**, manually started by the owner at the beginning of each Windows session and kept running while the computer remains powered on. One foreground `serve` loop holds the exclusive host lease; its existing internal state/heartbeat writes are acceptable for crash consistency, but **do not create a separate health-check process, watcher, service or Task Scheduler task**. After a reboot, the owner manually starts `serve` again. On manual restart, recover from the last fully attested checkpoint and reconcile the existing reserved-call ledger, without resetting one-use claims. Two concurrent supervisors or `codex exec/resume` must still fail closed.
 
 Records are append-only, SHA-chained where feasible: work item, attempt ID, provider role, prompt/input SHA, reserved-call ID, precise authorization ID, output SHA, estimated cost, outcome (including unknown), source before/after hashes, test/reviewer attestation, regression counter, task identity, checkpoint and stop/pause reason. No provider call may be submitted before its reservation is durably recorded. No retry on unknown outcome until reconciled; do not erase consumed claim/lease to force progress.
 
@@ -103,8 +103,8 @@ The change is not complete until:
 6. Missing auth/budget/quota pauses with live heartbeat and unchanged ledger; progress checkpoint never grants model budget. A resumption after *new, specific* approved authorization continues from the exact previous SHA/state.
 7. Generated tests only run in a separately attested sandbox with immutable regression gate and negative control; code review alone does not set DONE.
 8. No out-of-scope mutation, native NF calls, merge or release in the external lab; release remains BLOCKED until all acceptance evidence and explicit owner GO.
-9. Fresh Windows Task Scheduler/service boot and host-restart smoke test prove continuous operation. Pure Python unit tests, GitHub source presence, or simulated local CLI calls **do not** establish 24/7 execution.
+9. Real Windows **manual foreground start** of `serve` and sustained execution across a representative owner-observed interval, followed by a manually initiated restart that verifies journal continuity and exclusive lease. **No automatic boot/reboot restart, Task Scheduler/service qualification or separate heartbeat monitoring is required.** Pure Python unit tests, GitHub source presence or one `tick` do **not** establish continuous execution.
 
 ## 9. Current truth / pending
 
-This contract is persisted for review, **not an implementation of a working 24/7 supervisor**. The previously prepared final-pair salvage controller is a valid bounded recovery but cannot satisfy this broader goal alone. Development of the persistent service/adapter integration and actual Windows runtime tests remains **PENDING**. NF-native production/release `BLOCKED`.
+This contract is persisted for review, **not an implementation of a working 24/7 supervisor**. The previously prepared final-pair salvage controller is a valid bounded recovery but cannot satisfy this broader goal alone. Development of the trusted IPC provider adapter and actual Windows runtime tests remains **PENDING**. Windows service, Task Scheduler, boot autostart and independent heartbeat health-check are explicitly **OUT OF SCOPE** by owner direction; retain the existing internal journal and `serve` loop. NF-native production/release `BLOCKED`.
