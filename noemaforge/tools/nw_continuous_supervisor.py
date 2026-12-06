@@ -156,7 +156,7 @@ class Ledger:
         return rows
 
     def append(self, kind, payload):
-        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME', 'NATIVE_BIND', 'IPC_BIND'}, 'BAD_EVENT_KIND')
+        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME', 'NATIVE_BIND', 'IPC_BIND', 'IPC_HANDOFF'}, 'BAD_EVENT_KIND')
         rows = self.read()
         event = {'seq': len(rows) + 1, 'prev': rows[-1]['hash'] if rows else '0' * 64,
                  'time': utc(), 'kind': kind, 'payload': payload}
@@ -203,7 +203,7 @@ class Supervisor:
                             'allow_paths': p['allow_paths'], 'required_gates': p['required_gates'],
                             'immutable_tests': p['immutable_tests'], 'rounds': [],
                             'status': 'PENDING', 'stagnation': 0, 'checkpoints': [],
-                            'native_bindings': [], 'ipc_bindings': []}
+                            'native_bindings': [], 'ipc_bindings': [], 'ipc_handoffs': []}
             elif kind == 'GRANT':
                 i = valid_id(p['id'])
                 require(i not in grants, 'DUPLICATE_GRANT')
@@ -271,6 +271,45 @@ class Supervisor:
                         p['execution_authorized'] is False, 'IPC_BIND_UNTRUSTED')
                 require(not tasks[i]['ipc_bindings'], 'IPC_BIND_DUPLICATE')
                 tasks[i]['ipc_bindings'].append(p)
+            elif kind == 'IPC_HANDOFF':
+                # Historical source/review handoff is never a paid-call approval.
+                from nw_ipc_execution_gate import (API as HANDOFF_API,
+                    BLOCKERS as HANDOFF_BLOCKERS, B1_B4 as HANDOFF_B1_B4)
+                from nw_ipc_execution_bridge import (GIT_HEAD as IPC_HEAD,
+                    FILE_HASHES, SOURCE as IPC_SOURCE, TEST as IPC_TEST, SAVED_SHA)
+                i = valid_id(p['id'])
+                require(i in tasks, 'IPC_HANDOFF_UNKNOWN_TASK')
+                t = tasks[i]
+                require(len(t['ipc_bindings']) == 1 and not t['ipc_handoffs'],
+                        'IPC_HANDOFF_MISSING_BIND_OR_REPLAY')
+                require(set(p) == {'id', 'apiVersion', 'stage', 'prior_ledger_head',
+                                   'git_head_sha1', 'source_sha256', 'test_sha256',
+                                   'review_sha256', 'evidence_state_sha256', 'archive_sha256',
+                                   'unresolved_stable_blockers', 'legacy_calls_consumed',
+                                   'legacy_calls_remaining_at_snapshot',
+                                   'ready_for_provider_dispatch', 'new_model_calls_authorized',
+                                   'generated_tests_executed', 'pending_gates', 'release'},
+                        'IPC_HANDOFF_SCHEMA')
+                require(p['apiVersion'] == HANDOFF_API and
+                        p['stage'] == 'HANDOFF_ONLY_NO_DISPATCH' and
+                        p['prior_ledger_head'] == entry['prev'] and
+                        p['git_head_sha1'] == IPC_HEAD and
+                        p['source_sha256'] == FILE_HASHES[IPC_SOURCE] and
+                        p['test_sha256'] == FILE_HASHES[IPC_TEST] and
+                        p['review_sha256'] == SAVED_SHA['round-04-review-partial/verdict.md'] and
+                        p['evidence_state_sha256'] == SAVED_SHA['state.json'] and
+                        valid_sha(p['archive_sha256']) and
+                        p['unresolved_stable_blockers'] == list(HANDOFF_B1_B4) and
+                        p['legacy_calls_consumed'] == {'implementer': 1, 'reviewer': 1} and
+                        p['legacy_calls_remaining_at_snapshot'] == {'implementer': 1, 'reviewer': 1} and
+                        p['ready_for_provider_dispatch'] is False and
+                        type(p['new_model_calls_authorized']) is int and
+                        p['new_model_calls_authorized'] == 0 and
+                        p['generated_tests_executed'] is False and
+                        p['pending_gates'] == list(HANDOFF_BLOCKERS) and
+                        p['release'] == 'BLOCKED',
+                        'IPC_HANDOFF_CANNOT_AUTHORIZE_EXECUTION')
+                t['ipc_handoffs'].append(p)
             elif kind == 'PAUSE':
                 t = tasks[p['id']]
                 require(t['status'] not in END_TASK, 'PAUSE_AFTER_TERMINAL')
@@ -496,6 +535,12 @@ class Supervisor:
                 'native_runner_executed': False, 'provider_calls': 0,
                 'release': 'BLOCKED'}
 
+    def ipc_handoff(self, *, id, workspace, evidence_zip):
+        """Record an exact saved-FAIL execution handoff, never dispatch providers."""
+        from nw_ipc_execution_gate import prepare
+        return prepare(self, task_id=id, workspace=workspace,
+                       evidence_zip=evidence_zip)
+
     def _tick_locked(self):
         state = self.state()
         status = 'PAUSED_RESOURCE'
@@ -532,7 +577,7 @@ class Supervisor:
 def main(argv=None):
     p = argparse.ArgumentParser(description='Night Watch persistent supervisor, NO PROVIDER ADAPTER')
     sub = p.add_subparsers(dest='command', required=True)
-    for name in ('init', 'status', 'verify', 'tick', 'serve', 'native-bind', 'ipc-bind'):
+    for name in ('init', 'status', 'verify', 'tick', 'serve', 'native-bind', 'ipc-bind', 'ipc-handoff'):
         cmd = sub.add_parser(name)
         cmd.add_argument('--root', type=Path, required=True)
         if name == 'init':
@@ -543,6 +588,10 @@ def main(argv=None):
             cmd.add_argument('--installed-root', type=Path)
             cmd.add_argument('--saved-report', type=Path)
         if name == 'ipc-bind':
+            cmd.add_argument('--workspace', type=Path, required=True)
+            cmd.add_argument('--evidence-zip', type=Path, required=True)
+            cmd.add_argument('--task-id', required=True)
+        if name == 'ipc-handoff':
             cmd.add_argument('--workspace', type=Path, required=True)
             cmd.add_argument('--evidence-zip', type=Path, required=True)
             cmd.add_argument('--task-id', required=True)
@@ -565,6 +614,10 @@ def main(argv=None):
         elif args.command == 'ipc-bind':
             result = supervisor.ipc_bind(id=args.task_id, workspace=args.workspace,
                                          evidence_zip=args.evidence_zip)
+        elif args.command == 'ipc-handoff':
+            result = supervisor.ipc_handoff(id=args.task_id,
+                                            workspace=args.workspace,
+                                            evidence_zip=args.evidence_zip)
         elif args.command in ('status', 'verify'):
             state = supervisor.state()
             result = {'status': 'CHAIN_VERIFIED_NO_MODEL_CALLS', 'seq': state['event_count'],
