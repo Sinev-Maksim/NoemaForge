@@ -156,7 +156,7 @@ class Ledger:
         return rows
 
     def append(self, kind, payload):
-        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME', 'NATIVE_BIND'}, 'BAD_EVENT_KIND')
+        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME', 'NATIVE_BIND', 'IPC_BIND'}, 'BAD_EVENT_KIND')
         rows = self.read()
         event = {'seq': len(rows) + 1, 'prev': rows[-1]['hash'] if rows else '0' * 64,
                  'time': utc(), 'kind': kind, 'payload': payload}
@@ -203,7 +203,7 @@ class Supervisor:
                             'allow_paths': p['allow_paths'], 'required_gates': p['required_gates'],
                             'immutable_tests': p['immutable_tests'], 'rounds': [],
                             'status': 'PENDING', 'stagnation': 0, 'checkpoints': [],
-                            'native_bindings': []}
+                            'native_bindings': [], 'ipc_bindings': []}
             elif kind == 'GRANT':
                 i = valid_id(p['id'])
                 require(i not in grants, 'DUPLICATE_GRANT')
@@ -251,6 +251,26 @@ class Supervisor:
                                 old['report_sha256'] == p['report_sha256']
                                 for old in tasks[i]['native_bindings']), 'NATIVE_BIND_DUPLICATE')
                 tasks[i]['native_bindings'].append(p)
+            elif kind == 'IPC_BIND':
+                from nw_ipc_execution_bridge import (API as IPC_API, GIT_HEAD as IPC_HEAD,
+                    FILE_HASHES, SOURCE as IPC_SOURCE, TEST as IPC_TEST, SAVED_SHA)
+                i = valid_id(p['id'])
+                require(i in tasks, 'IPC_BIND_UNKNOWN_TASK')
+                require(set(p) == {'id', 'apiVersion', 'status', 'git_head_sha1',
+                                   'source_sha256', 'test_sha256', 'review_sha256',
+                                   'evidence_state_sha256', 'native_compatible',
+                                   'execution_authorized'}, 'IPC_BIND_SCHEMA')
+                require(p['apiVersion'] == IPC_API and
+                        p['status'] == 'IPC_EXTERNAL_LAB_EVIDENCE_ATTESTED_NO_DISPATCH' and
+                        p['git_head_sha1'] == IPC_HEAD and
+                        p['source_sha256'] == FILE_HASHES[IPC_SOURCE] and
+                        p['test_sha256'] == FILE_HASHES[IPC_TEST] and
+                        p['review_sha256'] == SAVED_SHA['round-04-review-partial/verdict.md'] and
+                        p['evidence_state_sha256'] == SAVED_SHA['state.json'] and
+                        p['native_compatible'] is False and
+                        p['execution_authorized'] is False, 'IPC_BIND_UNTRUSTED')
+                require(not tasks[i]['ipc_bindings'], 'IPC_BIND_DUPLICATE')
+                tasks[i]['ipc_bindings'].append(p)
             elif kind == 'PAUSE':
                 t = tasks[p['id']]
                 require(t['status'] not in END_TASK, 'PAUSE_AFTER_TERMINAL')
@@ -444,6 +464,38 @@ class Supervisor:
                 'installed_verified': binding['installed_verified'],
                 'model_calls': 0, 'native_runner_executed': False, 'release': 'BLOCKED'}
 
+    def ipc_bind(self, *, id, workspace, evidence_zip):
+        """Read-only IPC host/evidence probe; append an immutable NON-AUTHORIZING fact."""
+        from nw_ipc_execution_bridge import probe, API as IPC_API, SOURCE, FILE_HASHES
+        valid_id(id)
+        qualified = probe(workspace, evidence_zip)
+        p = {
+            'id': id, 'apiVersion': IPC_API,
+            'status': qualified['status'],
+            'git_head_sha1': qualified['workspace']['git_head_sha1'],
+            'source_sha256': qualified['workspace']['observed_source_sha256'],
+            'test_sha256': qualified['workspace']['observed_test_sha256'],
+            'review_sha256': qualified['evidence']['saved_verdict_sha256'],
+            'evidence_state_sha256': qualified['evidence']['saved_state_sha256'],
+            'native_compatible': False, 'execution_authorized': False,
+        }
+        with self.ledger.lease():
+            state = self.state()
+            require(id in state['tasks'], 'IPC_BIND_UNKNOWN_TASK')
+            t = state['tasks'][id]
+            require(t['base_sha256'] == FILE_HASHES[SOURCE] and
+                    t['allow_paths'] == [SOURCE] and
+                    set(t['required_gates']) == {'B1', 'B2', 'B3', 'B4'} and
+                    t['immutable_tests'] is True, 'IPC_BIND_TASK_CONTRACT_MISMATCH')
+            require(not t['ipc_bindings'], 'IPC_BIND_DUPLICATE')
+            self.ledger.append('IPC_BIND', p)
+            self.state()  # ensure authoritative full replay before reporting success
+        return {'status': 'IPC_BIND_RECORDED_NO_DISPATCH',
+                'source_sha256': p['source_sha256'],
+                'review_sha256': p['review_sha256'],
+                'native_runner_executed': False, 'provider_calls': 0,
+                'release': 'BLOCKED'}
+
     def _tick_locked(self):
         state = self.state()
         status = 'PAUSED_RESOURCE'
@@ -480,7 +532,7 @@ class Supervisor:
 def main(argv=None):
     p = argparse.ArgumentParser(description='Night Watch persistent supervisor, NO PROVIDER ADAPTER')
     sub = p.add_subparsers(dest='command', required=True)
-    for name in ('init', 'status', 'verify', 'tick', 'serve', 'native-bind'):
+    for name in ('init', 'status', 'verify', 'tick', 'serve', 'native-bind', 'ipc-bind'):
         cmd = sub.add_parser(name)
         cmd.add_argument('--root', type=Path, required=True)
         if name == 'init':
@@ -490,6 +542,10 @@ def main(argv=None):
             cmd.add_argument('--archive', required=True, type=Path)
             cmd.add_argument('--installed-root', type=Path)
             cmd.add_argument('--saved-report', type=Path)
+        if name == 'ipc-bind':
+            cmd.add_argument('--workspace', type=Path, required=True)
+            cmd.add_argument('--evidence-zip', type=Path, required=True)
+            cmd.add_argument('--task-id', required=True)
         if name == 'serve':
             cmd.add_argument('--poll-seconds', type=int, default=30)
             cmd.add_argument('--max-ticks', type=int)
@@ -506,6 +562,9 @@ def main(argv=None):
                                             task_file=args.task_file,
                                             installed_root=args.installed_root,
                                             saved_report=args.saved_report)
+        elif args.command == 'ipc-bind':
+            result = supervisor.ipc_bind(id=args.task_id, workspace=args.workspace,
+                                         evidence_zip=args.evidence_zip)
         elif args.command in ('status', 'verify'):
             state = supervisor.state()
             result = {'status': 'CHAIN_VERIFIED_NO_MODEL_CALLS', 'seq': state['event_count'],
