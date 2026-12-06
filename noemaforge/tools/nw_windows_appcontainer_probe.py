@@ -9,6 +9,7 @@ Run only with --probe. Cleanup failure is not PASS.
 import base64
 import ctypes as C
 import json
+import ntpath
 import os
 from pathlib import Path
 import subprocess
@@ -23,6 +24,22 @@ class ProbeError(Exception):
 def require(ok, code):
     if not ok:
         raise ProbeError(code)
+
+
+def build_child_env(system, allowed, host):
+    """Explicit Windows path allowlist; never inherit arbitrary host variables."""
+    env = {'SystemRoot': str(system.parent), 'WINDIR': str(system.parent),
+           'SystemDrive': ntpath.splitdrive(str(system))[0],
+           'PATH': str(system), 'TEMP': str(allowed), 'TMP': str(allowed)}
+    for key in ('LOCALAPPDATA', 'APPDATA', 'USERPROFILE'):
+        value = host.get(key)
+        require(isinstance(value, str) and bool(value) and '\0' not in value
+                and ntpath.isabs(value) and bool(ntpath.splitdrive(value)[0]),
+                'REQUIRED_WINDOWS_ENV_MISSING_OR_INVALID_' + key)
+        env[key] = value
+    # Windows resolves the AppContainer profile using LOCALAPPDATA. The OS
+    # redirects the child's profile paths; no ACL grants on these host paths.
+    return env
 
 
 def probe():
@@ -200,8 +217,7 @@ exit 0
             command=C.create_unicode_buffer(subprocess.list2cmdline(
                 [str(ps),'-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',encoded]))
             # Explicit, minimal environment. No inherited provider credentials.
-            env={'SystemRoot':str(system.parent),'WINDIR':str(system.parent),
-                 'PATH':str(system),'TEMP':str(allowed),'TMP':str(allowed)}
+            env=build_child_env(system, allowed, os.environ)
             block=C.create_unicode_buffer('\0'.join(k+'='+v for k,v in sorted(env.items(),key=lambda x:x[0].upper()))+'\0\0')
             checked(create,str(ps),command,None,None,False,0x00080000|0x4|0x08000000|0x400,
                     C.cast(block,P),str(root),R(si),R(pi))
@@ -247,6 +263,7 @@ exit 0
             'package_sid_match':True,'token_capabilities_count':0,
             'allowed_read_write_verified':True,'denied_read_write_verified':True,
             'denied_canary_unchanged':True,'minimal_environment_supplied':True,
+            'windows_profile_path_allowlist_supplied':True,
             'temporary_profile_delete_s_ok':True,'scratch_directory_cleaned':True,
             'provider_calls':0,'ledger_modified':False,'network_isolation_tested':False,
             'real_credentials_tested':False,'sandbox_attested':False,
