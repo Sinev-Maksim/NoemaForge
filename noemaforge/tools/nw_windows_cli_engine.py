@@ -15,6 +15,7 @@ import sys
 import time
 from nw_native_cli_accounting import sha, require
 from nw_native_cli_launch import (CLI_NAMES, RoleProfile, build_environment, validate_profiles,
+                                  build_isolated_environment, isolated_role_directories,
                                   windows_path, disjoint, LaunchPlan)
 from nw_native_cli_round_driver import TransportResult, _plain
 from nw_native_cli_streams import collect_streams
@@ -230,7 +231,14 @@ def _run_contained(plan, lease, authority, binding, profile, cwd, stdout, stderr
     for p in binding.profiles: _plain(Path(p.config_dir),directory=True)
     require(stdout.parent==stderr.parent and stdout!=stderr and not os.path.lexists(stdout) and not os.path.lexists(stderr),'LAB_ENGINE_OUTPUT_NOT_FRESH')
     require(fingerprint(exe,plan.exe_bytes)==plan.exe_sha256,'LAB_ENGINE_EXE_DRIFT')
-    env=build_environment(plan.role,profile,system_dir=str(system),scratch_dir=str(scratch),host_paths=os.environ)
+    if fixture_case is None:
+        for p in binding.profiles:
+            for directory in isolated_role_directories(p):
+                _plain(Path(directory),directory=True)
+        env=build_isolated_environment(plan.role,profile,system_dir=str(system),scratch_dir=str(scratch))
+    else:
+        # Preserve the already-qualified inert fixture's exact environment.
+        env=build_environment(plan.role,profile,system_dir=str(system),scratch_dir=str(scratch),host_paths=os.environ)
     env_block=C.create_unicode_buffer('\0'.join(k+'='+v for k,v in sorted(env.items(),key=lambda x:x[0].upper()))+'\0\0')
     sid=P(); expected_sid=P(); internet_sid=P(); tok=H(); pi=ProcessInfo()
     job=None; attrs=None; initialized=False; owned=set(); input_created=False
