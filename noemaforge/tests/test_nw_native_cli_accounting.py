@@ -1,4 +1,7 @@
+import sys
+from pathlib import Path
 import unittest
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from nw_native_cli_accounting import LabAccounting, MODE, PINS
 
 
@@ -79,14 +82,18 @@ class AccountingTests(unittest.TestCase):
         self.assertTrue(self.a.unresolved())
 
     def test_new_grant_does_not_clear_unknown(self):
-        self.reserve(); self.a.apply('LAB_GRANT',self.grant|{'id':'g2'},self.tasks)
+        self.reserve(); self.a.apply('LAB_GRANT',self.grant|{'id':'g2','owner_grant_sha256':'f'*64},self.tasks)
         with self.assertRaisesRegex(ValueError,'LAB_UNKNOWN_PRIOR_CALL_NO_RETRY'): self.reserve(cid='c2',grant_id='g2')
 
     def test_new_grant_cannot_skip_pending_review(self):
         self.reserve(); self.receipt()
-        self.a.apply('LAB_GRANT', self.grant|{'id':'g2'}, self.tasks)
+        self.a.apply('LAB_GRANT', self.grant|{'id':'g2','owner_grant_sha256':'f'*64}, self.tasks)
         with self.assertRaisesRegex(ValueError,'LAB_PREVIOUS_GRANT_REVIEW_PENDING'):
             self.reserve(cid='c2',grant_id='g2')
+
+    def test_owner_grant_digest_cannot_be_replayed_under_new_id(self):
+        with self.assertRaisesRegex(ValueError,'LAB_OWNER_GRANT_REPLAY'):
+            self.a.apply('LAB_GRANT', self.grant|{'id':'g2'}, self.tasks)
 
     def test_snapshot_is_not_mutable_authority(self):
         self.reserve(); snapshot=self.a.snapshot(); snapshot['calls'].clear()
