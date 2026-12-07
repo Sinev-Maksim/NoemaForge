@@ -11,6 +11,7 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import time
 from nw_native_cli_accounting import sha, require
 from nw_native_cli_launch import (CLI_NAMES, RoleProfile, build_environment, validate_profiles,
                                   windows_path, disjoint, LaunchPlan)
@@ -82,6 +83,21 @@ def _run_prepared(plan, lease, authority, binding, profile, cwd, stdout, stderr)
     from nw_continuous_supervisor import POLICY
     require(POLICY['provider_execution_enabled'] is True and POLICY['trusted_native_adapter_attested'] is True and
             POLICY['native_nf_model_calls_authorized'] == 0, 'PROVIDER_DISPATCH_POLICY_DISABLED')
+    return _run_contained(plan, lease, authority, binding, profile, cwd, stdout, stderr)
+
+
+def _run_contained(plan, lease, authority, binding, profile, cwd, stdout, stderr, *, fixture_case=None):
+    # Only the fixed, zero-capability synthetic qualification path can execute
+    # while production remains disabled. No arbitrary command/prompt is accepted.
+    if fixture_case is None:
+        require(WINDOWS_ENGINE_LIVE_ENABLED is True, 'LAB_WINDOWS_ENGINE_LIVE_DISABLED')
+        from nw_continuous_supervisor import POLICY
+        require(POLICY['provider_execution_enabled'] is True and POLICY['trusted_native_adapter_attested'] is True and
+                POLICY['native_nf_model_calls_authorized'] == 0, 'PROVIDER_DISPATCH_POLICY_DISABLED')
+    else:
+        require(lease is None and authority is None, 'LAB_FIXTURE_AUTHORITY_FORBIDDEN')
+        from nw_windows_engine_qualification import validate_fixture
+        validate_fixture(fixture_case, plan, binding, profile, cwd, stdout, stderr)
     import msvcrt
     from ctypes import wintypes as W
     from ctypes import byref as R, sizeof as S
@@ -115,6 +131,12 @@ def _run_prepared(plan, lease, authority, binding, profile, cwd, stdout, stderr)
         _fields_ = [('BasicLimitInformation', Basic), ('IoInfo', IO), ('ProcessMemoryLimit', Z),
                     ('JobMemoryLimit', Z), ('PeakProcessMemoryUsed', Z), ('PeakJobMemoryUsed', Z)]
 
+    class JobAccounting(C.Structure):
+        _fields_ = [('TotalUserTime', C.c_int64), ('TotalKernelTime', C.c_int64),
+                    ('ThisPeriodTotalUserTime', C.c_int64), ('ThisPeriodTotalKernelTime', C.c_int64),
+                    ('TotalPageFaultCount', D), ('TotalProcesses', D),
+                    ('ActiveProcesses', D), ('TotalTerminatedProcesses', D)]
+
     class Startup(C.Structure):
         _fields_ = [('cb', D), ('lpReserved', W.LPWSTR), ('lpDesktop', W.LPWSTR), ('lpTitle', W.LPWSTR),
                     *[(name, D) for name in ('dwX','dwY','dwXSize','dwYSize','dwXCountChars','dwYCountChars','dwFillAttribute','dwFlags')],
@@ -142,6 +164,7 @@ def _run_prepared(plan, lease, authority, binding, profile, cwd, stdout, stderr)
     wait = api('WaitForSingleObject', D, H, D)
     close = api('CloseHandle', B, H)
     terminate = api('TerminateProcess', B, H, W.UINT)
+    terminate_job = api('TerminateJobObject', B, H, W.UINT)
     class SecurityCaps(C.Structure):
         _fields_ = [('AppContainerSid',P),('Capabilities',P),('CapabilityCount',D),('Reserved',D)]
 
@@ -202,6 +225,18 @@ def _run_prepared(plan, lease, authority, binding, profile, cwd, stdout, stderr)
     def close_job():
         nonlocal job
         if job:
+            # Keep the job handle until all associated processes are gone.
+            # This is needed before a future attestor can remove egress policy.
+            acc=JobAccounting()
+            checked(query_job,job,1,R(acc),S(acc),None)
+            if acc.ActiveProcesses:
+                checked(terminate_job,job,1)
+            deadline=time.monotonic()+5
+            while True:
+                checked(query_job,job,1,R(acc),S(acc),None)
+                if acc.ActiveProcesses==0: break
+                require(time.monotonic()<deadline,'LAB_JOB_DRAIN_TIMEOUT')
+                time.sleep(0.02)
             checked(close,job); job=None
 
     def write_private(path,data):
@@ -214,9 +249,12 @@ def _run_prepared(plan, lease, authority, binding, profile, cwd, stdout, stderr)
         require(bool(equal_sid(sid,expected_sid)),'LAB_APPCONTAINER_PROFILE_SID_DRIFT')
         # internetClient is NOT a provider-only policy. The installed host
         # authority must independently enforce egress before allowing resume.
-        checked(convert_sid,'S-1-15-3-1',R(internet_sid))
-        capability=SidAndAttributes(internet_sid,4)
-        caps=SecurityCaps(sid,C.cast(R(capability),P),1,0)
+        if fixture_case is None:
+            checked(convert_sid,'S-1-15-3-1',R(internet_sid))
+            capability=SidAndAttributes(internet_sid,4)
+            caps=SecurityCaps(sid,C.cast(R(capability),P),1,0)
+        else:
+            caps=SecurityCaps(sid,None,0,0)
         job=checked(create_job,None,None)
         flags=D(); checked(get_flags,job,R(flags)); require(not flags.value & 1,'JOB_HANDLE_INHERITABLE')
         limits=Extended(); limits.BasicLimitInformation.LimitFlags=0x2000|0x8|0x200
@@ -244,7 +282,7 @@ def _run_prepared(plan, lease, authority, binding, profile, cwd, stdout, stderr)
             si.StartupInfo.dwFlags=0x100; si.StartupInfo.hStdInput=stdin_handle
             si.StartupInfo.hStdOutput=out_wr; si.StartupInfo.hStdError=err_wr
             command=C.create_unicode_buffer(subprocess.list2cmdline([str(exe),*plan.argv]))
-            authority.check(lease,plan=plan,phase='before_create')
+            if fixture_case is None: authority.check(lease,plan=plan,phase='before_create')
             checked(create,str(exe),command,None,None,True,0x00080000|0x4|0x08000000|0x400,
                     C.cast(env_block,P),str(cwd),R(si),R(pi))
         close_pipe(out_wr); close_pipe(err_wr)
@@ -254,17 +292,21 @@ def _run_prepared(plan, lease, authority, binding, profile, cwd, stdout, stderr)
         sid_buf=token_buffer(tok,31); actual=C.cast(sid_buf,C.POINTER(P)).contents.value
         require(bool(actual) and bool(equal_sid(actual,sid)),'LAB_ENGINE_TOKEN_SID_DRIFT')
         capability_buf=token_buffer(tok,30)
-        require(S(capability_buf)>=S(TokenGroupsOne),'LAB_ENGINE_CAPABILITIES_MISSING')
-        groups=C.cast(capability_buf,C.POINTER(TokenGroupsOne)).contents
-        require(groups.GroupCount==1 and bool(equal_sid(groups.Groups[0].Sid,internet_sid)) and
-                bool(groups.Groups[0].Attributes & 4),'LAB_ENGINE_CAPABILITIES_DRIFT')
+        if fixture_case is None:
+            require(S(capability_buf)>=S(TokenGroupsOne),'LAB_ENGINE_CAPABILITIES_MISSING')
+            groups=C.cast(capability_buf,C.POINTER(TokenGroupsOne)).contents
+            require(groups.GroupCount==1 and bool(equal_sid(groups.Groups[0].Sid,internet_sid)) and
+                    bool(groups.Groups[0].Attributes & 4),'LAB_ENGINE_CAPABILITIES_DRIFT')
+        else:
+            require(C.cast(capability_buf,C.POINTER(D)).contents.value==0,'LAB_FIXTURE_UNEXPECTED_CAPABILITIES')
         checked(close,tok); tok=H()
         require(fingerprint(exe,plan.exe_bytes)==plan.exe_sha256,'LAB_ENGINE_EXE_DRIFT_BEFORE_RESUME')
         # The authority must inspect this actual suspended process and current
         # OS policy; a self-reported JSON receipt is insufficient.
-        authority.verify_suspended_process(lease,plan=plan,pid=int(pi.dwProcessId),process_handle=pi.hProcess,
-                                           job_handle=job,binding=binding)
-        authority.check(lease,plan=plan,phase='before_resume')
+        if fixture_case is None:
+            authority.verify_suspended_process(lease,plan=plan,pid=int(pi.dwProcessId),process_handle=pi.hProcess,
+                                               job_handle=job,binding=binding)
+            authority.check(lease,plan=plan,phase='before_resume')
         require(resume(pi.hThread)==1,'ROOT_RESUME_FAILED')
 
         def poll_exit():
@@ -281,14 +323,20 @@ def _run_prepared(plan, lease, authority, binding, profile, cwd, stdout, stderr)
             checked(read_file,rd,buf,n,R(received),None)
             require(0<received.value<=n,'LAB_OUTPUT_PIPE_READ_SIZE'); return buf.raw[:received.value]
 
+        stream_limit=MAX_LOG_BYTES if fixture_case is None else 131072
         ec,out,err=collect_streams(read_chunk=read_chunk,poll_exit=poll_exit,close_job=close_job,
-                                   timeout_sec=plan.timeout_sec,per_stream_limit=MAX_LOG_BYTES)
+                                   timeout_sec=plan.timeout_sec,per_stream_limit=stream_limit)
         require(fingerprint(exe,plan.exe_bytes)==plan.exe_sha256,'LAB_ENGINE_EXE_DRIFT_AFTER_EXIT')
         write_private(stdout,out); write_private(stderr,err)
         return TransportResult(plan.role,plan.call_id,plan.exe_sha256,hashlib.sha256(out).hexdigest(),ec,False)
     finally:
         cleanup_failed=False
-        if job and not close(job): cleanup_failed=True
+        if job:
+            try:
+                close_job()
+            except (OSError, ValueError):
+                cleanup_failed=True
+                if job: close(job)  # kill-on-close fallback; never report successful drain
         if tok and not close(tok): cleanup_failed=True
         if pi.hProcess:
             status=wait(pi.hProcess,0)
