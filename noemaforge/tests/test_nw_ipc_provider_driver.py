@@ -323,9 +323,12 @@ class TestDriver(unittest.TestCase):
             self.runone(Rogue())
 
     def test_no_shell_execution_or_model_calls_on_construct(self):
+        nonexistent = self.ws.resolve() / 'nonexistent-test-provider.exe'
+        self.assertTrue(nonexistent.is_absolute())
+        self.assertFalse(nonexistent.exists())
         backend=PinnedSubprocessBackend(argv_by_role={
-            'implementer':('/definitely/not/here','--some-flag'),
-            'reviewer':('/definitely/not/here','--other-flag')},
+            'implementer':(str(nonexistent),'--some-flag'),
+            'reviewer':(str(nonexistent),'--other-flag')},
             pinned_exe_sha256={'implementer':'0'*64,'reviewer':'0'*64})
         self.assertEqual(self.s.state()['calls'],{})
         self.assertEqual(backend.argv['reviewer'][1],'--other-flag')
