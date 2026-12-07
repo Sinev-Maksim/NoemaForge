@@ -21,6 +21,7 @@ import time
 import uuid
 
 from nw_native_cli_accounting import LabAccounting, KINDS as LAB_EVENT_KINDS
+from nw_native_cli_recovery import recovery_state
 
 API = 'noemaforge.nw-continuous-supervisor/v1'
 SHA = re.compile(r'^[a-f0-9]{64}$')
@@ -598,16 +599,23 @@ class Supervisor:
         state = self.state()
         status = 'PAUSED_RESOURCE'
         reason = 'NATIVE_RUNNER_ADAPTER_NOT_ATTESTED_AND_NO_NEW_PROVIDER_APPROVAL'
-        if state['lab_accounting']['unresolved'] or any(c['outcome'] in ('UNKNOWN_RESERVED', 'UNKNOWN') for c in state['calls'].values()):
+        phase = recovery_state(state)
+        if phase == 'UNKNOWN_CALL_NO_RETRY':
             status, reason = 'STOPPED_INTEGRITY', 'UNRECONCILED_PROVIDER_CALL'
-        elif state['lab_accounting']['round_commit_pending']:
+        elif phase == 'REVIEW_COMMIT_RECOVERY_REQUIRED':
             status, reason = 'STOPPED_INTEGRITY', 'LAB_REVIEW_COMPLETE_ROUND_COMMIT_REQUIRED'
+        elif phase == 'IMPLEMENTER_COMPLETE_REVIEW_RECOVERY_REQUIRED':
+            status, reason = 'STOPPED_INTEGRITY', 'LAB_IMPLEMENTER_COMPLETE_REVIEW_RECOVERY_REQUIRED'
         elif state['tasks'] and all(t['status'] in END_TASK for t in state['tasks'].values()):
             status, reason = 'WAITING_OWNER_OR_NEXT_TASK', 'NO_ELIGIBLE_TASKS'
+        elif phase == 'NO_ELIGIBLE_TASK' and state['tasks']:
+            status, reason = 'PAUSED_RESOURCE', 'NO_DISPATCH_ELIGIBLE_TASK_OR_ADVISORY_PASS'
         heartbeat = {'apiVersion': API, 'time': utc(), 'pid': os.getpid(),
                      'hostname': socket.gethostname(), 'status': status, 'reason': reason,
                      'ledger_seq': state['event_count'], 'ledger_head': state['head_hash'],
-                     'provider_calls_executed_by_supervisor': 0, 'release': 'BLOCKED'}
+                     'provider_calls_executed_by_supervisor': None if POLICY['provider_execution_enabled'] else 0,
+                     'provider_attempts_reserved': len(state['calls']) + len(state['lab_accounting']['calls']),
+                     'recovery_phase': phase, 'release': 'BLOCKED'}
         atomic_json(self.ledger.heartbeat, heartbeat)
         return heartbeat
 
@@ -639,9 +647,10 @@ class Supervisor:
                 if pre['tasks'] and all(t['status'] in END_TASK for t in pre['tasks'].values()):
                     print(json.dumps(self._tick_locked(), sort_keys=True), flush=True)
                     break
-                if trusted_round_hook is not None:
-                    # No remote dispatch can be triggered from CLI flags. A
-                    # production hook must attest host+spend on EVERY call.
+                if trusted_round_hook is not None and recovery_state(pre) == 'ELIGIBLE_FOR_PREFLIGHT':
+                    # A partial round, unknown call, or advisory PASS is not
+                    # an eligible work item. Do not invoke even a trusted hook.
+                    # Production hook still attests host+spend on EVERY call.
                     trusted_round_hook(self)
                 heartbeat = self._tick_locked()
                 print(json.dumps(heartbeat, sort_keys=True), flush=True)
