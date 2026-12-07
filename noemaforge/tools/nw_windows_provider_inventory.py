@@ -10,7 +10,7 @@ import stat
 import struct
 import sys
 
-MAX_BYTES = 200_000_000
+MAX_BYTES = 512 * 1024 * 1024
 MAX_DIRS = 256
 MAX_RESULTS = 32
 ROLES = ('claude', 'codex')
@@ -75,6 +75,19 @@ def local_fixed_dir(raw, drive_type):
     return Path(raw)
 
 
+def npm_codex_candidates(directory):
+    """Fixed known npm layouts, not recursive discovery or wrapper execution."""
+    scope = directory / 'node_modules' / '@openai'
+    package = scope / 'codex'
+    for arch, triple in (('x64', 'x86_64-pc-windows-msvc'),
+                         ('arm64', 'aarch64-pc-windows-msvc')):
+        platform = 'codex-win32-' + arch
+        for root in (package / 'node_modules' / '@openai' / platform,
+                     scope / platform, package):
+            for subdir in ('bin', 'codex'):
+                yield root / 'vendor' / triple / subdir / 'codex.exe'
+
+
 def main():
     if os.name != 'nt':
         print('FAIL_CLOSED=NATIVE_WINDOWS_REQUIRED', file=sys.stderr)
@@ -107,19 +120,16 @@ def main():
             inaccessible += 1
             continue
         for role in ROLES:
-            for ext in SUFFIXES:
-                path = directory / (role + ext)
+            paths = [(directory / (role + ext), 'PATH') for ext in SUFFIXES]
+            # Search only a directory containing a Codex launcher. Ancestors
+            # of each native candidate are checked again by inspect_file.
+            if role == 'codex' and any(p.is_file() for p, _ in paths):
+                paths.extend((p, 'NPM_VENDOR') for p in npm_codex_candidates(directory))
+            for path, origin in paths:
                 key = str(path).lower()
                 if key in seen:
                     continue
                 seen.add(key)
-                # Avoid reporting a reparse directory for nonexistent filenames.
-                try:
-                    path.lstat()
-                except FileNotFoundError:
-                    continue
-                except OSError:
-                    continue
                 result = inspect_file(path)
                 if result is None:
                     continue
@@ -127,13 +137,13 @@ def main():
                     display = '$HOME\\' + str(path.relative_to(home))
                 except ValueError:
                     display = str(path)
-                results[role].append({'path': display, 'path_index': index, **result})
+                results[role].append({'path': display, 'path_index': index, 'origin': origin, **result})
                 if sum(map(len, results.values())) > MAX_RESULTS:
                     print('FAIL_CLOSED=PROVIDER_CANDIDATE_LIMIT', file=sys.stderr)
                     return 2
     print(json.dumps({'status': 'WINDOWS_PROVIDER_INVENTORY_ONLY', 'candidates': results,
                       'skipped_path_entries': skipped, 'inaccessible_path_entries': inaccessible,
-                      'provider_calls': 0,
+                      'provider_executable_max_bytes': MAX_BYTES, 'provider_calls': 0,
                       'credentials_read': False, 'launch_identity_attested': False,
                       'sandbox_attested': False, 'release': 'BLOCKED'}, sort_keys=True))
     return 0
