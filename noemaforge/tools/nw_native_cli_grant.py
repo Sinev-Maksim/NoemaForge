@@ -9,6 +9,7 @@ import hmac
 import json
 from pathlib import Path
 import os
+import re
 import time
 from nw_native_cli_accounting import MODE, PINS, ident, sha, money, require
 from nw_native_cli_launch import VERSIONS
@@ -39,7 +40,7 @@ def verify_owner_grant(envelope, *, trusted_key, expected_task_id, expected_head
     sha(p['egress_policy_sha256']); sha(p['acl_policy_sha256'])
     require(p['exe_sha256'] == PINS and p['versions'] == VERSIONS, 'LAB_OWNER_GRANT_PROVIDER_DRIFT')
     require(type(p['models']) is dict and set(p['models']) == set(PINS) and
-            all(isinstance(v, str) and 0 < len(v) <= 128 and not v.startswith('-') for v in p['models'].values()), 'LAB_OWNER_MODELS_REQUIRED')
+            all(isinstance(v, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}', v) for v in p['models'].values()), 'LAB_OWNER_MODELS_REQUIRED')
     require(p['actual_billing_unknown'] is True and p['accepted_native_subscription_mode'] is True, 'LAB_OWNER_ACCOUNTING_ACK_REQUIRED')
     for k in ('max_implementer_calls', 'max_reviewer_calls'):
         require(type(p[k]) is int and 1 <= p[k] <= 100000, 'LAB_OWNER_CALL_LIMIT')
@@ -84,6 +85,8 @@ def claim_launch(root, *, call_id, launch_sha256, owner_grant_sha256, host_epoch
     checks alone are not authorization. Never remove an ambiguous claim.
     """
     ident(call_id); sha(launch_sha256); sha(owner_grant_sha256); sha(host_epoch)
+    require(re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,79}', call_id) is not None and
+            re.fullmatch(r'(?:con|prn|aux|nul|com[1-9]|lpt[1-9])', call_id) is None, 'LAB_CLAIM_ID_UNSAFE')
     root = Path(root); _plain(root, directory=True)
     p = root / (call_id + '.claim.json')
     # The canonical name is stable on case-insensitive Windows volumes.
@@ -95,5 +98,6 @@ def claim_launch(root, *, call_id, launch_sha256, owner_grant_sha256, host_epoch
             f.write(canonical(record) + b'\n'); f.flush(); os.fsync(f.fileno())
     except FileExistsError as exc:
         raise ValueError('LAB_LAUNCH_ALREADY_CLAIMED') from exc
-    require(_plain(p).st_size == len(canonical(record)) + 1, 'LAB_LAUNCH_CLAIM_WRITE_UNVERIFIED')
+    expected = canonical(record) + b'\n'
+    require(_plain(p).st_size == len(expected) and p.read_bytes() == expected, 'LAB_LAUNCH_CLAIM_WRITE_UNVERIFIED')
     return p
