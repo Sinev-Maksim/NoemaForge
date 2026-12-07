@@ -32,6 +32,8 @@ API = 'noemaforge.nw-ipc-provider-round/v1'
 EXPECTED_BLOCKERS = frozenset({'B1', 'B2', 'B3', 'B4'})
 MAX_PROMPT_BYTES = 100_000
 MAX_LOG_BYTES = 4_000_000
+# Bounded streaming executable identity, independent of worktree resource limits.
+MAX_PROVIDER_EXE_BYTES = 512 * 1024 * 1024
 
 
 class ProviderBackend(Protocol):
@@ -83,7 +85,7 @@ class PinnedSubprocessBackend:
         exe = Path(self.argv[role][0]); require(exe.is_file() and not exe.is_symlink(), 'CLI_EXE_MISSING')
         # Hash pinned provider binaries with the bounded regular-file probe:
         # never allocate executable-size buffers in process memory.
-        actual_exe_sha, _ = bounded_regular_hash(exe, 200_000_000)
+        actual_exe_sha, _ = bounded_regular_hash(exe, MAX_PROVIDER_EXE_BYTES)
         require(actual_exe_sha == self.exe_hashes[role], 'CLI_EXE_HASH_CHANGED')
         require(output.parent.is_dir() and not output.parent.is_symlink() and
                 not output.exists() and not output.is_symlink(), 'CLI_LOG_PATH_NOT_FRESH')
