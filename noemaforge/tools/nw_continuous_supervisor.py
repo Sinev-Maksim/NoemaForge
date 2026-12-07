@@ -191,7 +191,9 @@ class Supervisor:
         self.ledger = Ledger(root)
 
     def state(self):
-        rows = self.ledger.read()
+        return self._replay(self.ledger.read())
+
+    def _replay(self, rows):
         tasks = {}
         grants = {}
         calls = {}
@@ -238,7 +240,20 @@ class Supervisor:
                     require(isinstance(p.get('grant_id'), str) and p['grant_id'] in lab.grants and
                             tasks[lab.grants[p['grant_id']]['task_id']]['status'] not in END_TASK,
                             'LAB_TASK_NOT_ELIGIBLE')
-                lab.apply(kind, p, tasks)
+                if kind == 'LAB_ROUND':
+                    evidence = p.get('evidence')
+                    required = {'id', 'round', 'candidate_sha256', 'review_sha256', 'blockers',
+                                'passed_gates', 'verdict', 'implementer', 'reviewer', 'independent',
+                                'global_decision', 'scope_verified', 'immutable_tests_unchanged',
+                                'sandbox_attested', 'windows_native_tests_attested', 'regression_attested'}
+                    require(type(evidence) is dict and set(evidence) == required, 'LAB_ROUND_EVIDENCE_SCHEMA')
+                    require(isinstance(evidence.get('id'), str) and evidence['id'] in tasks and
+                            tasks[evidence['id']]['status'] not in END_TASK, 'LAB_TASK_NOT_ELIGIBLE')
+                    lab.apply(kind, p, tasks)
+                    t = tasks[evidence['id']]
+                    t['last_decision'] = self._apply_round(t, evidence)
+                else:
+                    lab.apply(kind, p, tasks)
             elif kind == 'ROUND':
                 require(not lab.grants, 'LAB_ROUND_ADAPTER_NOT_ATTESTED')
                 t = tasks[p['id']]
@@ -341,6 +356,25 @@ class Supervisor:
                 'lab_accounting': lab.snapshot(),
                 'event_count': len(rows), 'head_hash': rows[-1]['hash'] if rows else '0' * 64,
                 'policy': POLICY}
+
+    def _preview_lab_event_locked(self, kind, payload):
+        """Validate a prospective event under the existing exclusive lease, no append."""
+        require(kind in LAB_EVENT_KINDS, 'LAB_BAD_EVENT')
+        rows = self.ledger.read()
+        previous = rows[-1]['hash'] if rows else '0' * 64
+        # A prospective record cannot be mistaken for an on-disk signed event.
+        event = {'kind': kind, 'payload': payload, 'prev': previous, 'hash': '0' * 64}
+        return self._replay(rows + [event])
+
+    def _append_lab_event_locked(self, kind, payload):
+        """Internal trusted adapter only, caller holds lease and authenticated permit."""
+        require(POLICY['provider_execution_enabled'] is True and
+                POLICY['trusted_native_adapter_attested'] is True and
+                POLICY['native_nf_model_calls_authorized'] == 0,
+                'PROVIDER_DISPATCH_POLICY_DISABLED')
+        self._preview_lab_event_locked(kind, payload)
+        self.ledger.append(kind, payload)
+        return self.state()
 
     @staticmethod
     def _apply_round(t, p):
@@ -566,6 +600,8 @@ class Supervisor:
         reason = 'NATIVE_RUNNER_ADAPTER_NOT_ATTESTED_AND_NO_NEW_PROVIDER_APPROVAL'
         if state['lab_accounting']['unresolved'] or any(c['outcome'] in ('UNKNOWN_RESERVED', 'UNKNOWN') for c in state['calls'].values()):
             status, reason = 'STOPPED_INTEGRITY', 'UNRECONCILED_PROVIDER_CALL'
+        elif state['lab_accounting']['round_commit_pending']:
+            status, reason = 'STOPPED_INTEGRITY', 'LAB_REVIEW_COMPLETE_ROUND_COMMIT_REQUIRED'
         elif state['tasks'] and all(t['status'] in END_TASK for t in state['tasks'].values()):
             status, reason = 'WAITING_OWNER_OR_NEXT_TASK', 'NO_ELIGIBLE_TASKS'
         heartbeat = {'apiVersion': API, 'time': utc(), 'pid': os.getpid(),
