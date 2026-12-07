@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-SOURCE_COMMIT = 'f8b694e90af48e35ae72b6595bf6ea8c6beda62e'
+SOURCE_COMMIT = 'aec83e5a9716d36ceba6d750bafccaa02ce78bc6'
 EXPECTED_TESTS = 151
 MANIFEST = {
     'noemaforge/tools/nw_native_cli_accounting.py': '027b1417811096e4d15160bf1c6446f41c00f9b1',
@@ -46,9 +46,9 @@ MANIFEST = {
     'noemaforge/tests/test_nw_native_cli_grant.py': '9f9c9052ed1ca1041c8c16eaee00b6809a3c74a4',
     'noemaforge/tests/test_nw_native_cli_authority.py': '930ba8f8bc3a5065c351777fc667ad6bc1e2c9b4',
     'noemaforge/tests/test_nw_continuous_supervisor.py': '88688ee2ebce594394ad23c571edd79d343bff3f',
-    'noemaforge/tests/test_nw_ipc_provider_driver.py': 'c8137c8251534993300dc467710765f03257c887',
+    'noemaforge/tests/test_nw_ipc_provider_driver.py': 'b1cfe389444af49e5a64117d482622e8a2de3c45',
     'noemaforge/tests/test_nw_native_cli_accounting_replay.py': '47b7955be63904b7c962281b0e37922a862f15f7',
-    'noemaforge/tests/test_nw_option_a_actual_ledger.py': '52ea38cfb26cfbb34aded68fd7897aee28ea8835',
+    'noemaforge/tests/test_nw_option_a_actual_ledger.py': '47dd5d38c74640f30a9579fc1aace97476d797a6',
 }
 MAX_SOURCE_BYTES = 250000
 
