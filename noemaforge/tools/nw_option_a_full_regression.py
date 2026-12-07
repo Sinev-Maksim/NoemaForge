@@ -16,8 +16,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-SOURCE_COMMIT = 'aec83e5a9716d36ceba6d750bafccaa02ce78bc6'
-EXPECTED_TESTS = 151
+SOURCE_COMMIT = '8d02bda97c6e92314626b4aad85cca1b1bacb2a1'
+EXPECTED_TESTS = 176
 MANIFEST = {
     'noemaforge/tools/nw_native_cli_accounting.py': '027b1417811096e4d15160bf1c6446f41c00f9b1',
     'noemaforge/tools/nw_native_cli_receipts.py': '1411ff00710ed37407ce20cab5906f579a4a48be',
@@ -27,7 +27,7 @@ MANIFEST = {
     'noemaforge/tools/nw_native_cli_recovery.py': '8fc537611e3912dfe1983242520e45a32d24f5be',
     'noemaforge/tools/nw_native_cli_transport.py': 'ba9d26326911249373e86889da990c0f0565ac5e',
     'noemaforge/tools/nw_native_cli_streams.py': '2d915c56ba0570cde52977b157e1cf82d2f31b81',
-    'noemaforge/tools/nw_windows_cli_engine.py': 'c0c1f6f818d175d0893b380e2f8acb2375768a1c',
+    'noemaforge/tools/nw_windows_cli_engine.py': 'dbaa7851bcb4cbac7cb73ad06dd824853218fde0',
     'noemaforge/tools/nw_windows_pinned_cli_version_probe.py': '6feb50124481480383371eb8758a5080cb8b8f16',
     'noemaforge/tools/nw_native_cli_grant.py': '3eb87b6b0846c9841dd061168f515420cebd3fa5',
     'noemaforge/tools/nw_native_cli_authority.py': 'd4679488fd435f834d5e5b5f151011668c1a2e8d',
@@ -49,6 +49,14 @@ MANIFEST = {
     'noemaforge/tests/test_nw_ipc_provider_driver.py': 'b1cfe389444af49e5a64117d482622e8a2de3c45',
     'noemaforge/tests/test_nw_native_cli_accounting_replay.py': '47b7955be63904b7c962281b0e37922a862f15f7',
     'noemaforge/tests/test_nw_option_a_actual_ledger.py': '47dd5d38c74640f30a9579fc1aace97476d797a6',
+    'noemaforge/tools/nw_windows_engine_qualification.py': '263a0454665abd05ebf0433d88f76c97514b2b8f',
+    'noemaforge/tests/test_nw_windows_engine_qualification.py': '21af4f7596b2ba790cd00273f40d23a25eb2c8c8',
+    'noemaforge/tests/test_nw_windows_engine_cleanup.py': '051cb50c8d2655dcbdac79d8377005e1be7af6fa',
+    'noemaforge/tools/nw_windows_native_auth_preflight.py': '4b56acc56115e403c342455c862a1fb09b74b4e1',
+    'noemaforge/tools/nw_windows_host_evidence.py': '564057651de7e469b83710b5b16ee18bae8c05f7',
+    'noemaforge/tests/test_nw_windows_host_evidence.py': '209d123c52f621a717d8ecc5775d743f7233fdd0',
+    'noemaforge/tools/nw_host_policy_preview.py': '6d04b33167e6eb701a37b9283a822423ae0cc763',
+    'noemaforge/tests/test_nw_host_policy_preview.py': 'e12d434fe44e034e791ac7af4e3c45263bf74644',
 }
 MAX_SOURCE_BYTES = 250000
 
