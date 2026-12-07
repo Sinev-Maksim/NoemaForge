@@ -188,6 +188,12 @@ def probe(role,kind):
         _fields_ = [('BasicLimitInformation', Basic), ('IoInfo', IO), ('ProcessMemoryLimit', Z),
                     ('JobMemoryLimit', Z), ('PeakProcessMemoryUsed', Z), ('PeakJobMemoryUsed', Z)]
 
+    class JobAccounting(C.Structure):
+        _fields_ = [('TotalUserTime', C.c_int64), ('TotalKernelTime', C.c_int64),
+                    ('ThisPeriodTotalUserTime', C.c_int64), ('ThisPeriodTotalKernelTime', C.c_int64),
+                    ('TotalPageFaultCount', D), ('TotalProcesses', D),
+                    ('ActiveProcesses', D), ('TotalTerminatedProcesses', D)]
+
     class Startup(C.Structure):
         _fields_ = [('cb', D), ('lpReserved', W.LPWSTR), ('lpDesktop', W.LPWSTR), ('lpTitle', W.LPWSTR),
                     *[(name, D) for name in ('dwX','dwY','dwXSize','dwYSize','dwXCountChars','dwYCountChars','dwFillAttribute','dwFlags')],
@@ -214,7 +220,7 @@ def probe(role,kind):
     open_process = api('OpenProcess', H, D, B, D)
     wait = api('WaitForSingleObject', D, H, D)
     close = api('CloseHandle', B, H)
-    terminate = api('TerminateProcess', B, H, W.UINT)
+    terminate_job = api('TerminateJobObject', B, H, W.UINT)
     class SecurityCaps(C.Structure):
         _fields_ = [('AppContainerSid',P),('Capabilities',P),('CapabilityCount',D),('Reserved',D)]
 
@@ -276,6 +282,20 @@ def probe(role,kind):
                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                               timeout=10,check=False,shell=False)
             require(cp.returncode==0,'SYNTHETIC_ACL_SETUP_FAILED')
+        def drain_job():
+            nonlocal job
+            if not job: return
+            acc=JobAccounting()
+            checked(query_job,job,1,R(acc),S(acc),None)
+            if acc.ActiveProcesses: checked(terminate_job,job,1)
+            if pi.hProcess: require(wait(pi.hProcess,5000)==0,'HELP_ROOT_EXIT_UNVERIFIED')
+            deadline=time.monotonic()+5
+            while True:
+                checked(query_job,job,1,R(acc),S(acc),None)
+                if acc.ActiveProcesses==0: break
+                require(time.monotonic()<deadline,'HELP_JOB_DRAIN_TIMEOUT')
+                time.sleep(0.02)
+            checked(close,job);job=None
         def make_pipe():
             rd=H(); wr=H(); checked(create_pipe,R(rd),R(wr),None,0)
             owned.update((rd.value,wr.value))
@@ -344,7 +364,7 @@ def probe(role,kind):
                 require(status in (0,258),'WAIT_FOR_ROOT_FAILED')
                 if status==0 and not ended:
                     ended=True
-                    checked(close,job); job=None
+                    drain_job()
                 if not eof:
                     available=D()
                     C.set_last_error(0)
@@ -366,7 +386,12 @@ def probe(role,kind):
             require(fingerprint(exe,expected_size)==expected_hash,'STAGED_EXE_CHANGED')
         finally:
             cleanup_failed=False
-            if job and not close(job): cleanup_failed=True
+            cleanup_reason=None
+            if job:
+                try: drain_job()
+                except ProbeError as exc:
+                    cleanup_reason=str(exc); cleanup_failed=True
+                    if job: close(job)
             if tok and not close(tok): cleanup_failed=True
             if pi.hProcess:
                 if wait(pi.hProcess,5000)!=0: cleanup_failed=True
@@ -381,12 +406,12 @@ def probe(role,kind):
                 if hr!=0:
                     raise ProbeError('NEW_PROFILE_CLEANUP_FAILED_'+profile+'_HRESULT_'+format(hr & 0xffffffff,'08X'))
                 cleaned=True
-            require(not cleanup_failed,'HELP_PROCESS_CLEANUP_UNVERIFIED')
+            require(not cleanup_failed,'HELP_PROCESS_CLEANUP_UNVERIFIED'+(':'+cleanup_reason if cleanup_reason else ''))
     require(cleaned,'NEW_PROFILE_CLEANUP_NOT_VERIFIED')
     return {'status':'HELP_OBSERVED','exe_sha256':expected_hash,'exe_bytes':expected_size,
             'root_appcontainer_before_resume':True,'root_job_before_resume':True,
             'token_capabilities_count':0,'profile_deleted':True,'scratch_cleaned':True,
-            'empty_stdin':True,'synthetic_home_supplied':True,**help_report}
+            'empty_stdin':True,'synthetic_home_supplied':True,'job_drain_observed':True,**help_report}
 
 
 def main():
