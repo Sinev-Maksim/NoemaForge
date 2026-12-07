@@ -20,6 +20,9 @@ import sys
 import time
 import uuid
 
+from nw_native_cli_accounting import LabAccounting, KINDS as LAB_EVENT_KINDS
+from nw_native_cli_recovery import recovery_state
+
 API = 'noemaforge.nw-continuous-supervisor/v1'
 SHA = re.compile(r'^[a-f0-9]{64}$')
 ID = re.compile(r'^[A-Za-z0-9._-]{1,80}$')
@@ -156,7 +159,7 @@ class Ledger:
         return rows
 
     def append(self, kind, payload):
-        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME', 'NATIVE_BIND', 'IPC_BIND', 'IPC_HANDOFF'}, 'BAD_EVENT_KIND')
+        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME', 'NATIVE_BIND', 'IPC_BIND', 'IPC_HANDOFF'} | LAB_EVENT_KINDS, 'BAD_EVENT_KIND')
         rows = self.read()
         event = {'seq': len(rows) + 1, 'prev': rows[-1]['hash'] if rows else '0' * 64,
                  'time': utc(), 'kind': kind, 'payload': payload}
@@ -189,10 +192,13 @@ class Supervisor:
         self.ledger = Ledger(root)
 
     def state(self):
-        rows = self.ledger.read()
+        return self._replay(self.ledger.read())
+
+    def _replay(self, rows):
         tasks = {}
         grants = {}
         calls = {}
+        lab = LabAccounting()
         for entry in rows:
             kind, p = entry['kind'], entry['payload']
             require(isinstance(p, dict), 'BAD_PAYLOAD')
@@ -205,6 +211,7 @@ class Supervisor:
                             'status': 'PENDING', 'stagnation': 0, 'checkpoints': [],
                             'native_bindings': [], 'ipc_bindings': [], 'ipc_handoffs': []}
             elif kind == 'GRANT':
+                require(not lab.grants, 'ACCOUNTING_MODE_MIX_FORBIDDEN')
                 i = valid_id(p['id'])
                 require(i not in grants, 'DUPLICATE_GRANT')
                 grants[i] = {**p, 'calls_used': {'implementer': 0, 'reviewer': 0},
@@ -224,7 +231,32 @@ class Supervisor:
                 c['estimate_usd'] = p['estimated_usd']
                 g = grants[c['grant_id']]
                 g['estimated_usd_used'] = str(as_money(g['estimated_usd_used']) + as_money(p['estimated_usd']))
+            elif kind in LAB_EVENT_KINDS:
+                # Replay only; neither a hash chain nor a grant digest proves owner authority.
+                require(not grants and not calls, 'ACCOUNTING_MODE_MIX_FORBIDDEN')
+                if kind == 'LAB_GRANT':
+                    require(isinstance(p.get('task_id'), str) and p['task_id'] in tasks and
+                            tasks[p['task_id']]['status'] not in END_TASK, 'LAB_TASK_NOT_ELIGIBLE')
+                elif kind == 'LAB_RESERVE':
+                    require(isinstance(p.get('grant_id'), str) and p['grant_id'] in lab.grants and
+                            tasks[lab.grants[p['grant_id']]['task_id']]['status'] not in END_TASK,
+                            'LAB_TASK_NOT_ELIGIBLE')
+                if kind == 'LAB_ROUND':
+                    evidence = p.get('evidence')
+                    required = {'id', 'round', 'candidate_sha256', 'review_sha256', 'blockers',
+                                'passed_gates', 'verdict', 'implementer', 'reviewer', 'independent',
+                                'global_decision', 'scope_verified', 'immutable_tests_unchanged',
+                                'sandbox_attested', 'windows_native_tests_attested', 'regression_attested'}
+                    require(type(evidence) is dict and set(evidence) == required, 'LAB_ROUND_EVIDENCE_SCHEMA')
+                    require(isinstance(evidence.get('id'), str) and evidence['id'] in tasks and
+                            tasks[evidence['id']]['status'] not in END_TASK, 'LAB_TASK_NOT_ELIGIBLE')
+                    lab.apply(kind, p, tasks)
+                    t = tasks[evidence['id']]
+                    t['last_decision'] = self._apply_round(t, evidence)
+                else:
+                    lab.apply(kind, p, tasks)
             elif kind == 'ROUND':
+                require(not lab.grants, 'LAB_ROUND_ADAPTER_NOT_ATTESTED')
                 t = tasks[p['id']]
                 require(t['status'] not in END_TASK, 'ROUND_AFTER_TERMINAL')
                 decision = self._apply_round(t, p)
@@ -322,8 +354,28 @@ class Supervisor:
             else:
                 raise ValueError('BAD_KIND')
         return {'tasks': tasks, 'grants': grants, 'calls': calls,
+                'lab_accounting': lab.snapshot(),
                 'event_count': len(rows), 'head_hash': rows[-1]['hash'] if rows else '0' * 64,
                 'policy': POLICY}
+
+    def _preview_lab_event_locked(self, kind, payload):
+        """Validate a prospective event under the existing exclusive lease, no append."""
+        require(kind in LAB_EVENT_KINDS, 'LAB_BAD_EVENT')
+        rows = self.ledger.read()
+        previous = rows[-1]['hash'] if rows else '0' * 64
+        # A prospective record cannot be mistaken for an on-disk signed event.
+        event = {'kind': kind, 'payload': payload, 'prev': previous, 'hash': '0' * 64}
+        return self._replay(rows + [event])
+
+    def _append_lab_event_locked(self, kind, payload):
+        """Internal trusted adapter only, caller holds lease and authenticated permit."""
+        require(POLICY['provider_execution_enabled'] is True and
+                POLICY['trusted_native_adapter_attested'] is True and
+                POLICY['native_nf_model_calls_authorized'] == 0,
+                'PROVIDER_DISPATCH_POLICY_DISABLED')
+        self._preview_lab_event_locked(kind, payload)
+        self.ledger.append(kind, payload)
+        return self.state()
 
     @staticmethod
     def _apply_round(t, p):
@@ -411,6 +463,7 @@ class Supervisor:
         with self.ledger.lease():
             st = self.state()
             require(evidence['id'] in st['tasks'], 'UNKNOWN_TASK')
+            require(not st['lab_accounting']['grants'], 'LAB_ROUND_ADAPTER_NOT_ATTESTED')
             import copy
             t = copy.deepcopy(st['tasks'][evidence['id']])
             self._apply_round(t, evidence)  # validate before durable append
@@ -427,6 +480,7 @@ class Supervisor:
         as_money(grant['max_estimated_usd'])
         with self.ledger.lease():
             st = self.state()
+            require(not st['lab_accounting']['grants'], 'ACCOUNTING_MODE_MIX_FORBIDDEN')
             require(grant['work_item_id'] in st['tasks'], 'GRANT_UNKNOWN_TASK')
             require(grant['id'] not in st['grants'], 'DUPLICATE_GRANT')
             self.ledger.append('GRANT', grant)
@@ -545,14 +599,23 @@ class Supervisor:
         state = self.state()
         status = 'PAUSED_RESOURCE'
         reason = 'NATIVE_RUNNER_ADAPTER_NOT_ATTESTED_AND_NO_NEW_PROVIDER_APPROVAL'
-        if any(c['outcome'] in ('UNKNOWN_RESERVED', 'UNKNOWN') for c in state['calls'].values()):
+        phase = recovery_state(state)
+        if phase == 'UNKNOWN_CALL_NO_RETRY':
             status, reason = 'STOPPED_INTEGRITY', 'UNRECONCILED_PROVIDER_CALL'
+        elif phase == 'REVIEW_COMMIT_RECOVERY_REQUIRED':
+            status, reason = 'STOPPED_INTEGRITY', 'LAB_REVIEW_COMPLETE_ROUND_COMMIT_REQUIRED'
+        elif phase == 'IMPLEMENTER_COMPLETE_REVIEW_RECOVERY_REQUIRED':
+            status, reason = 'STOPPED_INTEGRITY', 'LAB_IMPLEMENTER_COMPLETE_REVIEW_RECOVERY_REQUIRED'
         elif state['tasks'] and all(t['status'] in END_TASK for t in state['tasks'].values()):
             status, reason = 'WAITING_OWNER_OR_NEXT_TASK', 'NO_ELIGIBLE_TASKS'
+        elif phase == 'NO_ELIGIBLE_TASK' and state['tasks']:
+            status, reason = 'PAUSED_RESOURCE', 'NO_DISPATCH_ELIGIBLE_TASK_OR_ADVISORY_PASS'
         heartbeat = {'apiVersion': API, 'time': utc(), 'pid': os.getpid(),
                      'hostname': socket.gethostname(), 'status': status, 'reason': reason,
                      'ledger_seq': state['event_count'], 'ledger_head': state['head_hash'],
-                     'provider_calls_executed_by_supervisor': 0, 'release': 'BLOCKED'}
+                     'provider_calls_executed_by_supervisor': None if POLICY['provider_execution_enabled'] else 0,
+                     'provider_attempts_reserved': len(state['calls']) + len(state['lab_accounting']['calls']),
+                     'recovery_phase': phase, 'release': 'BLOCKED'}
         atomic_json(self.ledger.heartbeat, heartbeat)
         return heartbeat
 
@@ -584,9 +647,10 @@ class Supervisor:
                 if pre['tasks'] and all(t['status'] in END_TASK for t in pre['tasks'].values()):
                     print(json.dumps(self._tick_locked(), sort_keys=True), flush=True)
                     break
-                if trusted_round_hook is not None:
-                    # No remote dispatch can be triggered from CLI flags. A
-                    # production hook must attest host+spend on EVERY call.
+                if trusted_round_hook is not None and recovery_state(pre) == 'ELIGIBLE_FOR_PREFLIGHT':
+                    # A partial round, unknown call, or advisory PASS is not
+                    # an eligible work item. Do not invoke even a trusted hook.
+                    # Production hook still attests host+spend on EVERY call.
                     trusted_round_hook(self)
                 heartbeat = self._tick_locked()
                 print(json.dumps(heartbeat, sort_keys=True), flush=True)
@@ -647,6 +711,8 @@ def main(argv=None):
             result = {'status': 'CHAIN_VERIFIED_NO_MODEL_CALLS', 'seq': state['event_count'],
                       'head': state['head_hash'], 'tasks': {k: v['status'] for k, v in state['tasks'].items()},
                       'policy': state['policy']}
+            if state['lab_accounting']['grants']:
+                result['lab_accounting'] = state['lab_accounting']
         elif args.command == 'tick':
             result = supervisor.tick()
         else:

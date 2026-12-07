@@ -1,0 +1,114 @@
+"""Join signed owner consent, one-use claims and independently verified host leases.
+
+No OS attestor, key store or grant issuer is installed by this module. The
+attestor must be trusted code running outside both provider containers. The
+existing hard-disabled supervisor/engine policy remains unchanged.
+"""
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+import threading
+from typing import Protocol, ContextManager
+from nw_native_cli_accounting import require, sha
+from nw_native_cli_grant import verify_recorded_grant, claim_launch
+from nw_native_cli_launch import LaunchPlan, build_plan
+from nw_native_cli_transport import HostLaunchLease
+from nw_windows_cli_engine import PreparedWindowsBinding, validate_binding
+
+PHASES = ('before_launch', 'before_prepare', 'before_create', 'before_resume', 'after_exit')
+
+
+@dataclass(frozen=True)
+class HostFacts:
+    host_epoch: str
+    scope_sha256: str
+    owner_home: str
+    binding: PreparedWindowsBinding
+
+
+class OsAttestor(Protocol):
+    def acquire(self, *, plan, workspace, output_dir, claim_root) -> ContextManager[HostFacts]: ...
+    def verify_current(self, facts, *, plan, phase) -> None: ...
+    def verify_suspended_process(self, facts, *, plan, pid, process_handle, job_handle) -> None: ...
+
+
+class NativeHostAuthority:
+    """Strictly ordered, one-use host session; no default attestor or key loader."""
+    def __init__(self, supervisor, *, trusted_key, load_grant, attestor, claim_root):
+        require(type(trusted_key) is bytes and len(trusted_key) >= 32 and callable(load_grant) and
+                attestor is not None, 'LAB_AUTHORITY_DEPENDENCIES_REQUIRED')
+        self.s = supervisor; self.key = trusted_key; self.load_grant = load_grant
+        self.attestor = attestor; self.claim_root = Path(claim_root)
+        self._lock = threading.Lock(); self._active = None
+
+    def _verify_grant(self, plan, reservation, facts, envelope):
+        return verify_recorded_grant(self.s, envelope, trusted_key=self.key,
+                    expected_host_epoch=facts.host_epoch, expected_scope_sha256=facts.scope_sha256,
+                    reservation=reservation, plan=plan)
+
+    @contextmanager
+    def acquire(self, *, plan, reservation, grant, workspace, output_dir):
+        require(self._lock.acquire(blocking=False), 'LAB_AUTHORITY_LEASE_ALREADY_ACTIVE')
+        try:
+            policy = self.s.state()['policy']
+            require(policy['provider_execution_enabled'] is True and policy['trusted_native_adapter_attested'] is True and
+                    policy['native_nf_model_calls_authorized'] == 0, 'PROVIDER_DISPATCH_POLICY_DISABLED')
+            require(type(plan) is LaunchPlan and plan.call_id == reservation['id'], 'LAB_AUTHORITY_PLAN_SCOPE')
+            # The launcher must use the exact fixed plan; a custom argv cannot
+            # be smuggled in via a manually constructed LaunchPlan.
+            turns = (int(plan.argv[plan.argv.index('--max-turns')+1]) if plan.role == 'implementer' else 15)
+            require(plan == build_plan(role=plan.role, call_id=plan.call_id, model=plan.model,
+                        prompt=plan.stdin.decode('utf-8'), timeout_sec=plan.timeout_sec,
+                        claude_estimate_cap_usd=reservation['claude_estimate_cap_usd'], max_turns=turns), 'LAB_AUTHORITY_CUSTOM_ARGV_BLOCKED')
+            envelope = self.load_grant(reservation['grant_id'])
+            with self.attestor.acquire(plan=plan, workspace=workspace, output_dir=output_dir, claim_root=self.claim_root) as facts:
+                require(type(facts) is HostFacts, 'LAB_HOST_FACTS_REQUIRED')
+                sha(facts.host_epoch); sha(facts.scope_sha256)
+                signed = self._verify_grant(plan, reservation, facts, envelope)
+                require(signed['owner_grant_sha256'] == grant['owner_grant_sha256'], 'LAB_AUTHORITY_GRANT_DRIFT')
+                require(type(facts.binding) is PreparedWindowsBinding and
+                        facts.binding.acl_policy_sha256 == envelope['payload']['acl_policy_sha256'] and
+                        facts.binding.egress_policy_sha256 == envelope['payload']['egress_policy_sha256'], 'LAB_AUTHORITY_POLICY_DRIFT')
+                profile = next(p for p in facts.binding.profiles if p.role == plan.role)
+                lease = HostLaunchLease(plan.role, plan.call_id, plan.digest(), signed['owner_grant_sha256'],
+                                        facts.host_epoch, profile.sid, object())
+                validate_binding(facts.binding, plan, lease, cwd=workspace, output_dir=output_dir, owner_home=facts.owner_home)
+                # Actual OS verifier must prove ACLs, credentials, egress,
+                # ToolProxy and claims directory access. Facts alone don't suffice.
+                self.attestor.verify_current(facts, plan=plan, phase='before_claim')
+                claim_launch(self.claim_root, call_id=plan.call_id, launch_sha256=plan.digest(),
+                             owner_grant_sha256=signed['owner_grant_sha256'], host_epoch=facts.host_epoch)
+                self._active = dict(lease=lease, plan=plan, reservation=reservation, facts=facts,
+                                    envelope=envelope, workspace=workspace, output_dir=output_dir,
+                                    index=0, suspended_verified=False)
+                yield lease
+                require(self._active['index'] == len(PHASES), 'LAB_AUTHORITY_PHASES_INCOMPLETE')
+        finally:
+            self._active = None; self._lock.release()
+
+    def _session(self, lease, plan):
+        a = self._active
+        require(a is not None and a['lease'] is lease and a['plan'] == plan, 'LAB_AUTHORITY_LEASE_INVALID')
+        return a
+
+    def check(self, lease, *, plan, phase):
+        a = self._session(lease, plan)
+        require(a['index'] < len(PHASES) and PHASES[a['index']] == phase, 'LAB_AUTHORITY_PHASE_ORDER')
+        if phase == 'before_resume':
+            require(a['suspended_verified'], 'LAB_ACTUAL_SUSPENDED_PROCESS_PROOF_REQUIRED')
+        self._verify_grant(plan, a['reservation'], a['facts'], a['envelope'])
+        self.attestor.verify_current(a['facts'], plan=plan, phase=phase)
+        a['index'] += 1
+
+    def windows_binding(self, lease, *, plan, cwd, output_dir):
+        a = self._session(lease, plan)
+        require(a['index'] == 2 and a['workspace'] == cwd and a['output_dir'] == output_dir, 'LAB_AUTHORITY_BINDING_SCOPE')
+        return a['facts'].binding
+
+    def verify_suspended_process(self, lease, *, plan, pid, process_handle, job_handle, binding):
+        a = self._session(lease, plan)
+        require(a['index'] == 3 and not a['suspended_verified'] and binding is a['facts'].binding and
+                type(pid) is int and pid > 0 and bool(process_handle) and bool(job_handle), 'LAB_SUSPENDED_PROCESS_SCOPE')
+        self.attestor.verify_suspended_process(a['facts'], plan=plan, pid=pid,
+                                               process_handle=process_handle, job_handle=job_handle)
+        a['suspended_verified'] = True
