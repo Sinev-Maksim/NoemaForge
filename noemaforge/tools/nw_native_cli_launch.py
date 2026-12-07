@@ -64,6 +64,7 @@ def validate_profiles(profiles, *, workspace, ledger, output, owner_home):
 
 
 def build_environment(role, profile, *, system_dir, scratch_dir, host_paths):
+    """Legacy environment for the already-qualified inert system fixture only."""
     require(role in PINS and type(profile) is RoleProfile and profile.role == role, 'LAB_PROFILE_ROLE')
     system = windows_path(system_dir); scratch = windows_path(scratch_dir)
     config = windows_path(profile.config_dir)
@@ -73,6 +74,30 @@ def build_environment(role, profile, *, system_dir, scratch_dir, host_paths):
         env[key] = str(windows_path(host_paths.get(key)))
     env['CLAUDE_CONFIG_DIR' if role == 'implementer' else 'CODEX_HOME'] = str(config)
     return env
+
+
+def isolated_role_directories(profile):
+    require(type(profile) is RoleProfile and profile.role in PINS, 'LAB_PROFILE_ROLE')
+    config = windows_path(profile.config_dir)
+    home = config / 'home'
+    return (home, home / 'AppData', home / 'AppData' / 'Local', home / 'AppData' / 'Roaming')
+
+
+def build_isolated_environment(role, profile, *, system_dir, scratch_dir):
+    """Live-path environment: no owner paths, keys, proxy settings or inherited env.
+
+    Directory creation and independent ACL/native-auth attestation are required
+    from the host. This function is not itself a security boundary.
+    """
+    require(type(profile) is RoleProfile and profile.role == role and role in PINS, 'LAB_PROFILE_ROLE')
+    system = windows_path(system_dir); scratch = windows_path(scratch_dir)
+    config = windows_path(profile.config_dir)
+    require(disjoint(config, scratch) and disjoint(config, system) and disjoint(scratch, system), 'LAB_ISOLATED_ENV_PATH_OVERLAP')
+    home, _, local, roaming = isolated_role_directories(profile)
+    return {'SystemRoot': str(system.parent), 'WINDIR': str(system.parent),
+            'SystemDrive': system.drive, 'PATH': str(system), 'TEMP': str(scratch), 'TMP': str(scratch),
+            'HOME': str(home), 'USERPROFILE': str(home), 'LOCALAPPDATA': str(local), 'APPDATA': str(roaming),
+            ('CLAUDE_CONFIG_DIR' if role == 'implementer' else 'CODEX_HOME'): str(config)}
 
 
 @dataclass(frozen=True)
