@@ -60,6 +60,7 @@ class LabAccounting:
             gid = ident(p['id']); task = ident(p['task_id'])
             require(p['mode'] == MODE and task in tasks and gid not in self.grants, 'LAB_GRANT_SCOPE')
             sha(p['owner_grant_sha256'])
+            require(not any(g['owner_grant_sha256'] == p['owner_grant_sha256'] for g in self.grants.values()), 'LAB_OWNER_GRANT_REPLAY')
             for k in ('max_implementer_calls', 'max_reviewer_calls'):
                 require(type(p[k]) is int and 1 <= p[k] <= 100000, 'LAB_BAD_CALL_LIMIT')
             require(money(p['max_claude_estimated_usd']) > 0, 'LAB_ESTIMATE_CAP_REQUIRED')
@@ -106,7 +107,7 @@ class LabAccounting:
             require(tokens['cached_input_tokens'] <= tokens['input_tokens'], 'LAB_CODEX_CACHED_INPUT_RANGE')
             for k in TOKENS:
                 g['codex_observed_tokens'][k] += tokens[k]
-        call.update(p)
+        call.update(deepcopy(p))
         self.log_hashes.add(log_hash)
 
     def snapshot(self):
