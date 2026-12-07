@@ -1,6 +1,9 @@
 import hashlib
 import json
 import unittest
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from nw_native_cli_accounting import LabAccounting, MODE, PINS
 from nw_native_cli_receipts import prepare_receipt
 
