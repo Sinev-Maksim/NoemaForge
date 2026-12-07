@@ -20,6 +20,8 @@ import sys
 import time
 import uuid
 
+from nw_native_cli_accounting import LabAccounting, KINDS as LAB_EVENT_KINDS
+
 API = 'noemaforge.nw-continuous-supervisor/v1'
 SHA = re.compile(r'^[a-f0-9]{64}$')
 ID = re.compile(r'^[A-Za-z0-9._-]{1,80}$')
@@ -156,7 +158,7 @@ class Ledger:
         return rows
 
     def append(self, kind, payload):
-        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME', 'NATIVE_BIND', 'IPC_BIND', 'IPC_HANDOFF'}, 'BAD_EVENT_KIND')
+        require(kind in {'REGISTER', 'GRANT', 'RESERVE', 'SETTLE', 'ROUND', 'PAUSE', 'RESUME', 'NATIVE_BIND', 'IPC_BIND', 'IPC_HANDOFF'} | LAB_EVENT_KINDS, 'BAD_EVENT_KIND')
         rows = self.read()
         event = {'seq': len(rows) + 1, 'prev': rows[-1]['hash'] if rows else '0' * 64,
                  'time': utc(), 'kind': kind, 'payload': payload}
@@ -193,6 +195,7 @@ class Supervisor:
         tasks = {}
         grants = {}
         calls = {}
+        lab = LabAccounting()
         for entry in rows:
             kind, p = entry['kind'], entry['payload']
             require(isinstance(p, dict), 'BAD_PAYLOAD')
@@ -205,6 +208,7 @@ class Supervisor:
                             'status': 'PENDING', 'stagnation': 0, 'checkpoints': [],
                             'native_bindings': [], 'ipc_bindings': [], 'ipc_handoffs': []}
             elif kind == 'GRANT':
+                require(not lab.grants, 'ACCOUNTING_MODE_MIX_FORBIDDEN')
                 i = valid_id(p['id'])
                 require(i not in grants, 'DUPLICATE_GRANT')
                 grants[i] = {**p, 'calls_used': {'implementer': 0, 'reviewer': 0},
@@ -224,7 +228,19 @@ class Supervisor:
                 c['estimate_usd'] = p['estimated_usd']
                 g = grants[c['grant_id']]
                 g['estimated_usd_used'] = str(as_money(g['estimated_usd_used']) + as_money(p['estimated_usd']))
+            elif kind in LAB_EVENT_KINDS:
+                # Replay only; neither a hash chain nor a grant digest proves owner authority.
+                require(not grants and not calls, 'ACCOUNTING_MODE_MIX_FORBIDDEN')
+                if kind == 'LAB_GRANT':
+                    require(isinstance(p.get('task_id'), str) and p['task_id'] in tasks and
+                            tasks[p['task_id']]['status'] not in END_TASK, 'LAB_TASK_NOT_ELIGIBLE')
+                elif kind == 'LAB_RESERVE':
+                    require(isinstance(p.get('grant_id'), str) and p['grant_id'] in lab.grants and
+                            tasks[lab.grants[p['grant_id']]['task_id']]['status'] not in END_TASK,
+                            'LAB_TASK_NOT_ELIGIBLE')
+                lab.apply(kind, p, tasks)
             elif kind == 'ROUND':
+                require(not lab.grants, 'LAB_ROUND_ADAPTER_NOT_ATTESTED')
                 t = tasks[p['id']]
                 require(t['status'] not in END_TASK, 'ROUND_AFTER_TERMINAL')
                 decision = self._apply_round(t, p)
@@ -322,6 +338,7 @@ class Supervisor:
             else:
                 raise ValueError('BAD_KIND')
         return {'tasks': tasks, 'grants': grants, 'calls': calls,
+                'lab_accounting': lab.snapshot(),
                 'event_count': len(rows), 'head_hash': rows[-1]['hash'] if rows else '0' * 64,
                 'policy': POLICY}
 
@@ -411,6 +428,7 @@ class Supervisor:
         with self.ledger.lease():
             st = self.state()
             require(evidence['id'] in st['tasks'], 'UNKNOWN_TASK')
+            require(not st['lab_accounting']['grants'], 'LAB_ROUND_ADAPTER_NOT_ATTESTED')
             import copy
             t = copy.deepcopy(st['tasks'][evidence['id']])
             self._apply_round(t, evidence)  # validate before durable append
@@ -427,6 +445,7 @@ class Supervisor:
         as_money(grant['max_estimated_usd'])
         with self.ledger.lease():
             st = self.state()
+            require(not st['lab_accounting']['grants'], 'ACCOUNTING_MODE_MIX_FORBIDDEN')
             require(grant['work_item_id'] in st['tasks'], 'GRANT_UNKNOWN_TASK')
             require(grant['id'] not in st['grants'], 'DUPLICATE_GRANT')
             self.ledger.append('GRANT', grant)
@@ -545,7 +564,7 @@ class Supervisor:
         state = self.state()
         status = 'PAUSED_RESOURCE'
         reason = 'NATIVE_RUNNER_ADAPTER_NOT_ATTESTED_AND_NO_NEW_PROVIDER_APPROVAL'
-        if any(c['outcome'] in ('UNKNOWN_RESERVED', 'UNKNOWN') for c in state['calls'].values()):
+        if state['lab_accounting']['unresolved'] or any(c['outcome'] in ('UNKNOWN_RESERVED', 'UNKNOWN') for c in state['calls'].values()):
             status, reason = 'STOPPED_INTEGRITY', 'UNRECONCILED_PROVIDER_CALL'
         elif state['tasks'] and all(t['status'] in END_TASK for t in state['tasks'].values()):
             status, reason = 'WAITING_OWNER_OR_NEXT_TASK', 'NO_ELIGIBLE_TASKS'
@@ -647,6 +666,8 @@ def main(argv=None):
             result = {'status': 'CHAIN_VERIFIED_NO_MODEL_CALLS', 'seq': state['event_count'],
                       'head': state['head_hash'], 'tasks': {k: v['status'] for k, v in state['tasks'].items()},
                       'policy': state['policy']}
+            if state['lab_accounting']['grants']:
+                result['lab_accounting'] = state['lab_accounting']
         elif args.command == 'tick':
             result = supervisor.tick()
         else:
