@@ -11,6 +11,7 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 from nw_native_cli_accounting import sha, require
 from nw_native_cli_launch import (CLI_NAMES, RoleProfile, build_environment, validate_profiles,
@@ -23,6 +24,26 @@ from nw_windows_pinned_cli_version_probe import fingerprint
 WINDOWS_ENGINE_LIVE_ENABLED = False
 MAX_JOB_MEMORY = 2 * 1024**3
 MAX_JOB_PROCESSES = 8
+
+
+def wait_root_exit(wait_root, *, timeout_ms=5000):
+    """The job accounting count alone is not a process-handle exit witness."""
+    status = wait_root(timeout_ms)
+    require(status == 0, 'LAB_ROOT_EXIT_WAIT_STATUS_' + str(status))
+
+
+def unlink_stdin_after_exit(path, *, now=time.monotonic, sleep=time.sleep):
+    """Retry only transient Windows sharing violations, never ignore failure."""
+    deadline = now() + 2
+    while True:
+        try:
+            path.unlink()
+            return
+        except OSError as exc:
+            code = getattr(exc, 'winerror', None)
+            if code not in (32, 33) or now() >= deadline:
+                raise ValueError('LAB_STDIN_UNLINK_WIN32_' + str(code)) from exc
+            sleep(0.05)
 
 
 @dataclass(frozen=True)
@@ -222,6 +243,12 @@ def _run_contained(plan, lease, authority, binding, profile, cwd, stdout, stderr
     def close_pipe(handle):
         checked(close,handle); owned.remove(handle)
 
+    def wait_root(ms):
+        C.set_last_error(0)
+        status=wait(pi.hProcess,ms)
+        require(status!=0xffffffff,'LAB_ROOT_WAIT_WIN32_'+str(C.get_last_error()))
+        return status
+
     def close_job():
         nonlocal job
         if job:
@@ -231,6 +258,10 @@ def _run_contained(plan, lease, authority, binding, profile, cwd, stdout, stderr
             checked(query_job,job,1,R(acc),S(acc),None)
             if acc.ActiveProcesses:
                 checked(terminate_job,job,1)
+            # Termination is asynchronous. Wait on the root process handle
+            # before disposing of the job or the inherited stdin file.
+            if pi.hProcess:
+                wait_root_exit(wait_root)
             deadline=time.monotonic()+5
             while True:
                 checked(query_job,job,1,R(acc),S(acc),None)
@@ -330,28 +361,55 @@ def _run_contained(plan, lease, authority, binding, profile, cwd, stdout, stderr
         write_private(stdout,out); write_private(stderr,err)
         return TransportResult(plan.role,plan.call_id,plan.exe_sha256,hashlib.sha256(out).hexdigest(),ec,False)
     finally:
-        cleanup_failed=False
+        primary=sys.exc_info()[1]
+        cleanup_errors=[]
+
+        def cleanup_close(handle, label):
+            C.set_last_error(0)
+            if not close(handle):
+                cleanup_errors.append(label+'_WIN32_'+str(C.get_last_error()))
+
         if job:
             try:
                 close_job()
-            except (OSError, ValueError):
-                cleanup_failed=True
-                if job: close(job)  # kill-on-close fallback; never report successful drain
-        if tok and not close(tok): cleanup_failed=True
+            except (OSError, ValueError) as exc:
+                cleanup_errors.append('JOB_DRAIN_'+str(exc) if isinstance(exc,ValueError) else 'JOB_DRAIN_OSERROR_'+str(getattr(exc,'winerror',None)))
+                if job:
+                    cleanup_close(job,'JOB_FALLBACK_CLOSE')
+                    job=None  # kill-on-close fallback never proves successful drain
+        if tok: cleanup_close(tok,'TOKEN_CLOSE')
+        root_exited=not bool(pi.hProcess)
         if pi.hProcess:
-            status=wait(pi.hProcess,0)
-            if status==258:
-                if not terminate(pi.hProcess,1) or wait(pi.hProcess,4000)!=0: cleanup_failed=True
-            elif status!=0: cleanup_failed=True
-            if not close(pi.hProcess): cleanup_failed=True
-        if pi.hThread and not close(pi.hThread): cleanup_failed=True
-        for handle in owned:
-            if not close(handle): cleanup_failed=True
+            # Do not issue a second TerminateProcess against an asynchronously
+            # exiting root after the job termination. Wait for its signal.
+            try:
+                wait_root_exit(wait_root)
+                root_exited=True
+            except ValueError as exc:
+                cleanup_errors.append(str(exc))
+                # Emergency fallback only after a failed bounded wait. A root
+                # not assigned to the job must not be left suspended/alive.
+                C.set_last_error(0)
+                if not terminate(pi.hProcess,1):
+                    cleanup_errors.append('ROOT_FALLBACK_TERMINATE_WIN32_'+str(C.get_last_error()))
+                try:
+                    wait_root_exit(wait_root)
+                    root_exited=True
+                except ValueError as final_exc:
+                    cleanup_errors.append('ROOT_FALLBACK_'+str(final_exc))
+            cleanup_close(pi.hProcess,'ROOT_CLOSE')
+        if pi.hThread: cleanup_close(pi.hThread,'THREAD_CLOSE')
+        for handle in owned: cleanup_close(handle,'PIPE_CLOSE')
         if initialized: delete_attr(attrs)
         if sid: free_sid(sid)
         if expected_sid: local_free(expected_sid)
         if internet_sid: local_free(internet_sid)
         if input_created:
-            try: stdin_path.unlink()
-            except OSError: cleanup_failed=True
-        require(not cleanup_failed,'LAB_ENGINE_CLEANUP_FAILED')
+            if root_exited:
+                try: unlink_stdin_after_exit(stdin_path)
+                except ValueError as exc: cleanup_errors.append(str(exc))
+            else:
+                cleanup_errors.append('LAB_STDIN_ROOT_EXIT_UNVERIFIED')
+        if cleanup_errors:
+            primary_code=(str(primary) if isinstance(primary,ValueError) else type(primary).__name__) if primary else 'NONE'
+            raise ValueError('LAB_ENGINE_CLEANUP_FAILED:PRIMARY='+primary_code+';'+ ';'.join(cleanup_errors)) from primary
