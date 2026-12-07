@@ -43,7 +43,7 @@ class SyntheticTransport:
         self.calls.append(role)
         if role=='implementer':
             target=cwd/SRC;n=int(target.read_text().split('=')[1]);target.write_bytes(f'value={n+1}\n'.encode())
-            raw=json.dumps(dict(type='result',subtype='success',is_error=False,num_turns=3,duration_api_ms=1000,total_cost_usd=1.5)).encode()
+            raw=json.dumps(dict(type='result',subtype='success',is_error=False,num_turns=3,duration_api_ms=1000,total_cost_usd=1.5,session_id='synthetic-'+call_id)).encode()
         else:
             report=('Verdict: '+('FAIL' if self.blockers else 'PASS')+'\nCANDIDATE_SHA256: '+sha((cwd/SRC).read_bytes())+
                     '\nBASELINE_TEST_SHA256: '+sha((cwd/TEST).read_bytes())+'\n'+
@@ -138,6 +138,9 @@ class ActualLedgerTests(unittest.TestCase):
         self.assertTrue(state['tasks']['nw-ipc-afpipe']['checkpoints'][0]['progress'])
         self.assertFalse(state['lab_accounting']['unresolved']);self.assertFalse(state['lab_accounting']['round_commit_pending'])
         self.assertIsNone(state['lab_accounting']['actual_billed_usd'])
+        calls=state['lab_accounting']['calls']
+        self.assertEqual(len(calls),6)
+        self.assertEqual(len({call['log_sha256'] for call in calls.values()}),6)
 
     def test_implementer_complete_review_interrupt_no_new_hook(self):
         self.permits.interrupt=True
