@@ -91,6 +91,11 @@ HELP_COMMANDS={
     'claude': {'main':('--help',),'auth':('auth','--help')},
     'codex': {'main':('--help',),'exec':('exec','--help'),'login':('login','--help')},
 }
+# The targeted follow-up never repeats the five completed help cases.
+TURN_CAP_COMMANDS={
+    'turn-cap-help':('-p','--max-turns','1','--help'),
+    'unknown-control':('-p','--noemaforge-nw-invalid-option-6e9c2a','--help'),
+}
 EXPECTED={
     ('claude','main'):('--model','--input-format','--output-format','--max-turns','--max-budget-usd',
                       '--permission-mode','--tools','--allowedTools','--strict-mcp-config','--mcp-config',
@@ -111,6 +116,28 @@ def classify_help(raw,role,kind):
     require('usage' in text.lower() or 'options' in text.lower(),'HELP_OUTPUT_NOT_RECOGNIZED')
     return {'observed':observed,'not_observed':[f for f,v in observed.items() if not v],
             'output_bytes':len(raw),'output_sha256':hashlib.sha256(raw).hexdigest()}
+
+
+def classify_turn_cap_case(raw, kind, exit_code):
+    require(kind in TURN_CAP_COMMANDS and type(exit_code) is int, 'TURN_CAP_CASE_SCHEMA')
+    require(type(raw) is bytes and 0 < len(raw) <= MAX_OUTPUT, 'TURN_CAP_OUTPUT_SIZE')
+    text=raw.decode('utf-8',errors='strict')
+    text=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',text)
+    help_seen='usage' in text.lower() or 'options' in text.lower()
+    unknown=bool(re.search(r'unknown (?:option|argument)|unrecognized (?:option|argument)|unexpected argument',text,re.I))
+    return {'case':kind,'exit_code':exit_code,'help_seen':help_seen,
+            'target_flag_rejected':exit_code!=0 and unknown and '--max-turns' in text,
+            'unknown_control_rejected':exit_code!=0 and unknown and '--noemaforge-nw-invalid-option-6e9c2a' in text,
+            'output_bytes':len(raw),'output_sha256':hashlib.sha256(raw).hexdigest()}
+
+
+def turn_cap_verdict(results):
+    a=results.get('turn-cap-help',{});b=results.get('unknown-control',{})
+    if a.get('target_flag_rejected') is True:
+        return 'CLAUDE_TURN_CAP_FLAG_REJECTED'
+    if a.get('exit_code')==0 and a.get('help_seen') is True and b.get('unknown_control_rejected') is True:
+        return 'CLAUDE_TURN_CAP_FLAG_PARSE_OBSERVED'
+    return 'CLAUDE_TURN_CAP_HELP_INCONCLUSIVE'
 
 
 def host_firewall_summary():
@@ -154,8 +181,11 @@ $services=@(Get-Service -Name BFE,MpsSvc | ForEach-Object {@{name=$_.Name;status
 
 
 def probe(role,kind):
-    require(role in HELP_COMMANDS and kind in HELP_COMMANDS[role],
-            'FIXED_HELP_COMMAND_REQUIRED')
+    if role=='claude' and kind in TURN_CAP_COMMANDS:
+        argv=TURN_CAP_COMMANDS[kind]
+    else:
+        require(role in HELP_COMMANDS and kind in HELP_COMMANDS[role], 'FIXED_HELP_COMMAND_REQUIRED')
+        argv=HELP_COMMANDS[role][kind]
     from ctypes import wintypes as W
     from ctypes import byref as R, sizeof as S
     require(os.name == 'nt', 'NATIVE_WINDOWS_REQUIRED')
@@ -338,7 +368,7 @@ def probe(role,kind):
             si.StartupInfo.dwFlags=0x100
             si.StartupInfo.hStdInput=stdin_rd
             si.StartupInfo.hStdOutput=out_wr; si.StartupInfo.hStdError=out_wr
-            command=C.create_unicode_buffer(subprocess.list2cmdline([str(exe),*HELP_COMMANDS[role][kind]]))
+            command=C.create_unicode_buffer(subprocess.list2cmdline([str(exe),*argv]))
             env=build_child_env(system,allowed,role)
             block=C.create_unicode_buffer('\0'.join(k+'='+v for k,v in sorted(env.items(),key=lambda x:x[0].upper()))+'\0\0')
             checked(create,str(exe),command,None,None,True,0x00080000|0x4|0x08000000|0x400,
@@ -381,8 +411,11 @@ def probe(role,kind):
                         continue
                 if not (ended and eof): time.sleep(0.02)
             ec=D(); checked(exit_code,pi.hProcess,R(ec))
-            require(ec.value==0,'CLI_HELP_EXIT_'+str(ec.value))
-            help_report=classify_help(bytes(data),role,kind)
+            if kind in TURN_CAP_COMMANDS:
+                help_report=classify_turn_cap_case(bytes(data),kind,int(ec.value))
+            else:
+                require(ec.value==0,'CLI_HELP_EXIT_'+str(ec.value))
+                help_report=classify_help(bytes(data),role,kind)
             require(fingerprint(exe,expected_size)==expected_hash,'STAGED_EXE_CHANGED')
         finally:
             cleanup_failed=False
@@ -417,6 +450,20 @@ def probe(role,kind):
 def main():
     if os.name!='nt':
         print('FAIL_CLOSED=NATIVE_WINDOWS_REQUIRED',file=sys.stderr); return 2
+    if sys.argv[1:]==['--check-turn-cap']:
+        results={}
+        try:
+            for kind in TURN_CAP_COMMANDS:
+                results[kind]=probe('claude',kind)
+            status=turn_cap_verdict(results)
+        except (ProbeError,OSError,ValueError,TypeError,AttributeError) as e:
+            status='CLAUDE_TURN_CAP_PROBE_BLOCKED'
+            results['error']=str(e) if isinstance(e,ProbeError) else type(e).__name__
+        print(json.dumps({'status':status,'cases':results,'model_dispatch_attempted':False,
+                          'turn_limit_enforcement_attested':False,'native_login_attempted':False,
+                          'provider_calls':0,'ledger_modified':False,'sandbox_attested':False,
+                          'release':'BLOCKED'},sort_keys=True))
+        return 0 if status=='CLAUDE_TURN_CAP_FLAG_PARSE_OBSERVED' else 2
     if sys.argv[1:]!=['--preflight']:
         print('FAIL_CLOSED=EXPLICIT_PREFLIGHT_FLAG_REQUIRED',file=sys.stderr); return 2
     results={}; stop=False
