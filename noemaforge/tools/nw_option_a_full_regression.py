@@ -16,8 +16,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-SOURCE_COMMIT = 'af94c98ceb8f910876c1c2f9c6a7ccea87278705'
-EXPECTED_TESTS = 192
+SOURCE_COMMIT = 'edb761b7335c698f5e92260956fd5f49860b6ac3'
+EXPECTED_TESTS = 205
 MANIFEST = {
     'noemaforge/tools/nw_native_cli_accounting.py': '027b1417811096e4d15160bf1c6446f41c00f9b1',
     'noemaforge/tools/nw_native_cli_receipts.py': '1411ff00710ed37407ce20cab5906f579a4a48be',
@@ -61,6 +61,8 @@ MANIFEST = {
     'noemaforge/tests/test_nw_h3_next.py': 'a2ae917c1f4c057828dca7e4a09296d5f4c22037',
     'noemaforge/tools/nw_h3_deny_qualification.py': 'fe65c83ec61742e3ddcd343f20a7f2fd675c3c48',
     'noemaforge/tests/test_nw_h3_deny_qualification.py': '7f5a1c435358c20ed6e21e9ef7ddfba83c0493fc',
+    'noemaforge/tools/nw_h3_packet_qualification.py': 'a8eabeb3e19bdda9d7c715c9fe8e80cd0de32300',
+    'noemaforge/tests/test_nw_h3_packet_qualification.py': '82924c4ca0c42272f7e49ee002d7ab98d0cbff6e',
 }
 MAX_SOURCE_BYTES = 250000
 
