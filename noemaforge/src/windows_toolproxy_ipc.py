@@ -1180,6 +1180,13 @@ class WindowsToolProxyIpcServer:
             # The accept owner closes the listener; stop() never does while we run.
             self._close_listener()
 
+    def _observe_authenticated_deny(self, conn: Any, frame: bytes, trace_id: str) -> None:
+        """Trusted broker diagnostic hook; cannot select or replace the reply.
+
+        Only called after mutual HMAC, bounded receive and typed DENY validation.
+        The default transport deliberately performs no canonical state access.
+        """
+
     def _handle_connection(self, conn: Any) -> None:
         try:
             server_handshake(conn, self._authkey, self.handshake_timeout)
@@ -1208,6 +1215,12 @@ class WindowsToolProxyIpcServer:
             self._record("error", "TRANSPORT_CLOSED")
             return
         resp = handle_request_frame(frame, max_request_bytes=self.max_request_bytes)
+        if resp["code"] == "WINDOWS_TOOLPROXY_FAIL_CLOSED":
+            try:
+                self._observe_authenticated_deny(conn, frame, resp["trace_id"])
+            except Exception:
+                # Diagnostic failure never changes the already-built typed deny.
+                self._record("error", "SESSION_OBSERVATION_FAILED", resp["trace_id"])
         if resp["error_class"] == "deny":
             self._bump("denied")
         else:
