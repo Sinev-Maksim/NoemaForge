@@ -1,13 +1,15 @@
 """Join signed owner consent, one-use claims and independently verified host leases.
 
-No OS attestor, key store or grant issuer is installed by this module. The
+No OS attestor, key provisioning or grant issuer is installed here. The
 attestor must be trusted code running outside both provider containers. The
-existing hard-disabled supervisor/engine policy remains unchanged.
+existing hard-disabled supervisor/engine policy remains unchanged. The
+protected-store mode reloads its pinned key for every grant verification.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 import threading
+import re
 from typing import Protocol, ContextManager
 from nw_native_cli_accounting import require, sha
 from nw_native_cli_grant import verify_recorded_grant, claim_launch
@@ -32,19 +34,50 @@ class OsAttestor(Protocol):
     def verify_suspended_process(self, facts, *, plan, pid, process_handle, job_handle) -> None: ...
 
 
+@dataclass(frozen=True)
+class ProtectedOwnerKey:
+    """Trusted broker configuration, never supplied by a worker or grant."""
+    root: str
+    owner_sid: str
+    ciphertext_sha256: str
+
+    def __post_init__(self):
+        require(type(self.root) is str and 4 <= len(self.root) <= 240 and
+                type(self.owner_sid) is str and re.fullmatch(r'S-1-5-21(?:-[0-9]+){4}', self.owner_sid) is not None and
+                type(self.ciphertext_sha256) is str and re.fullmatch(r'[0-9a-f]{64}', self.ciphertext_sha256) is not None,
+                'LAB_AUTHORITY_PROTECTED_KEY_PIN_REQUIRED')
+
+
 class NativeHostAuthority:
     """Strictly ordered, one-use host session; no default attestor or key loader."""
-    def __init__(self, supervisor, *, trusted_key, load_grant, attestor, claim_root):
-        require(type(trusted_key) is bytes and len(trusted_key) >= 32 and callable(load_grant) and
+    def __init__(self, supervisor, *, trusted_key=None, protected_key=None, load_grant, attestor, claim_root):
+        raw_mode = type(trusted_key) is bytes and len(trusted_key) >= 32 and protected_key is None
+        store_mode = trusted_key is None and type(protected_key) is ProtectedOwnerKey
+        require((raw_mode or store_mode) and callable(load_grant) and
                 attestor is not None, 'LAB_AUTHORITY_DEPENDENCIES_REQUIRED')
+        # Raw-key injection remains for explicit synthetic/legacy callers only.
+        # Protected mode has no cached key, env lookup or fallback.
         self.s = supervisor; self.key = trusted_key; self.load_grant = load_grant
+        self._protected_key = protected_key
         self.attestor = attestor; self.claim_root = Path(claim_root)
         self._lock = threading.Lock(); self._active = None
 
     def _verify_grant(self, plan, reservation, facts, envelope):
-        return verify_recorded_grant(self.s, envelope, trusted_key=self.key,
-                    expected_host_epoch=facts.host_epoch, expected_scope_sha256=facts.scope_sha256,
-                    reservation=reservation, plan=plan)
+        pin = self._protected_key
+        if pin is not None:
+            from windows_owner_key_store import load_owner_key
+            key = load_owner_key(root=pin.root, expected_owner_sid=pin.owner_sid,
+                                 expected_blob_sha256=pin.ciphertext_sha256)
+            require(type(key) is bytes and len(key) == 32 and any(key), 'LAB_AUTHORITY_PROTECTED_KEY_INVALID')
+        else:
+            key = self.key
+        try:
+            return verify_recorded_grant(self.s, envelope, trusted_key=key,
+                        expected_host_epoch=facts.host_epoch, expected_scope_sha256=facts.scope_sha256,
+                        reservation=reservation, plan=plan)
+        finally:
+            # Drop this reference; Python cannot guarantee byte zeroization.
+            del key
 
     @contextmanager
     def acquire(self, *, plan, reservation, grant, workspace, output_dir):
@@ -76,6 +109,9 @@ class NativeHostAuthority:
                 # Actual OS verifier must prove ACLs, credentials, egress,
                 # ToolProxy and claims directory access. Facts alone don't suffice.
                 self.attestor.verify_current(facts, plan=plan, phase='before_claim')
+                if self._protected_key is not None:
+                    require(self._verify_grant(plan, reservation, facts, envelope) == signed,
+                            'LAB_AUTHORITY_GRANT_DRIFT')
                 claim_launch(self.claim_root, call_id=plan.call_id, launch_sha256=plan.digest(),
                              owner_grant_sha256=signed['owner_grant_sha256'], host_epoch=facts.host_epoch)
                 self._active = dict(lease=lease, plan=plan, reservation=reservation, facts=facts,
@@ -98,6 +134,8 @@ class NativeHostAuthority:
             require(a['suspended_verified'], 'LAB_ACTUAL_SUSPENDED_PROCESS_PROOF_REQUIRED')
         self._verify_grant(plan, a['reservation'], a['facts'], a['envelope'])
         self.attestor.verify_current(a['facts'], plan=plan, phase=phase)
+        if self._protected_key is not None:
+            self._verify_grant(plan, a['reservation'], a['facts'], a['envelope'])
         a['index'] += 1
 
     def windows_binding(self, lease, *, plan, cwd, output_dir):
