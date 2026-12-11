@@ -23,9 +23,9 @@ import tempfile
 import unittest
 import uuid
 
-COMMIT='1c5b91f993d0305a42759e259b0fd14941538ceb'
+COMMIT='ab69bbbdd279970f1196b89ea5194f570f4da749'
 PINS={
-    'src/windows_canonical_db_guard.py':'0a14a9343e80f60b68ec5c3ab7f31fdfb0ce8f26',
+    'src/windows_canonical_db_guard.py':'ac8788cc5a512cfb654df6a1c7c97c44a2374541',
     'src/pipeline_lease_atomic.py':'90cfe905f8fe85efbe174d6ab536c4466a56072a',
     'src/pipeline_lease_physical.py':'0d41b1938877eea740084b0276c24d0421f5caa2',
     'tools/nw_native_physical_fence.py':'f2377c5dbb58613c48d0cd6849c089476b205a91',
@@ -33,14 +33,14 @@ PINS={
     'tools/nw_h54_role_fixture.py':'099ce5dca53bf51b9b9a3b96bd8170d0e9bff574',
     'tools/nw_h5_message_fixture.py':'a6833d141c544d64d3b725a969ca3521aa503d7e',
     'tools/nw_h64_qualification.py':'22c02aafb80d3d297636d0baef88b017379e45e8',
-    'tests/test_windows_canonical_db_guard.py':'4e00d76d4619f5ca7d75093a244dd74dd507f6d2',
+    'tests/test_windows_canonical_db_guard.py':'df0f4f9dae55ddb1816f93eab22e87c15ef83dda',
     'tests/test_pipeline_lease_physical.py':'65f774ad7f3103f5ce8844d50300e04f1ddc7725',
     'tests/test_nw_guarded_physical_fence.py':'75fe559d17ae3566ec63fcf85852e76d3c90431c',
 }
 ROLES=('implementer','reviewer')
 DB='pipeline_registry.sqlite'
 FILES=(DB,DB+'-wal',DB+'-shm')
-TESTS={'test_windows_canonical_db_guard':26,'test_pipeline_lease_physical':28,'test_nw_guarded_physical_fence':13}
+TESTS={'test_windows_canonical_db_guard':30,'test_pipeline_lease_physical':28,'test_nw_guarded_physical_fence':13}
 
 
 def need(ok,code):
@@ -298,7 +298,7 @@ def run_cases(n,root,run_id,journal,report,selected):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--repo',type=Path);p.add_argument('--execute-disposable',action='store_true')
-    p.add_argument('--native-only',action='store_true',help='Only with prior recorded 67/67 Windows PASS on exact pins')
+    p.add_argument('--native-only',action='store_true',help='Only with prior recorded 71/71 Windows PASS on exact pins')
     p.add_argument('--case',choices=(*ROLES,'drift'),action='append',help='Run only specified remaining cases, with previous exact-pin PASS for omitted cases')
     args=p.parse_args()
     if (args.native_only or args.case) and not args.execute_disposable:p.error('subset requires --execute-disposable')

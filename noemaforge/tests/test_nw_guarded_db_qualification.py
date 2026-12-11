@@ -19,7 +19,7 @@ import windows_canonical_db_guard as g
 class RunnerTests(unittest.TestCase):
     def test_plan_is_explicit_and_never_grants_live(self):
         plan=q.plan();self.assertEqual(len(plan['source_pins']),11)
-        self.assertEqual(sum(plan['tests'].values()),67);self.assertEqual(plan['profile_count'],2)
+        self.assertEqual(sum(plan['tests'].values()),71);self.assertEqual(plan['profile_count'],2)
         self.assertEqual(plan['scratch_db_count'],3);self.assertEqual(plan['provider_calls'],0)
         self.assertFalse(plan['real_grant']);self.assertEqual(plan['release'],'BLOCKED')
         self.assertEqual(plan['previous_h64_diagnostics'],'NOT_RERUN')
