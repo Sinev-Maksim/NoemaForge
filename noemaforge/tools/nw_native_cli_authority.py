@@ -50,17 +50,24 @@ class ProtectedOwnerKey:
 
 class NativeHostAuthority:
     """Strictly ordered, one-use host session; no default attestor or key loader."""
-    def __init__(self, supervisor, *, trusted_key=None, protected_key=None, load_grant, attestor, claim_root):
+    def __init__(self, supervisor, *, trusted_key=None, protected_key=None, load_grant, attestor, claim_root,
+                 native_job_witness=False):
         raw_mode = type(trusted_key) is bytes and len(trusted_key) >= 32 and protected_key is None
         store_mode = trusted_key is None and type(protected_key) is ProtectedOwnerKey
         require((raw_mode or store_mode) and callable(load_grant) and
                 attestor is not None, 'LAB_AUTHORITY_DEPENDENCIES_REQUIRED')
+        require(type(native_job_witness) is bool and (not native_job_witness or store_mode),
+                'LAB_AUTHORITY_NATIVE_JOB_REQUIRES_PROTECTED_KEY')
         # Raw-key injection remains for explicit synthetic/legacy callers only.
         # Protected mode has no cached key, env lookup or fallback.
         self.s = supervisor; self.key = trusted_key; self.load_grant = load_grant
         self._protected_key = protected_key
         self.attestor = attestor; self.claim_root = Path(claim_root)
         self._lock = threading.Lock(); self._active = None
+        # Explicit candidate mode. Legacy fixtures are not real host attestations.
+        self._native_job_witness = native_job_witness
+        self._native_job_faulted = False
+        self._job_cleanup_pending = None
 
     def _verify_grant(self, plan, reservation, facts, envelope):
         pin = self._protected_key
@@ -83,6 +90,7 @@ class NativeHostAuthority:
     def acquire(self, *, plan, reservation, grant, workspace, output_dir):
         require(self._lock.acquire(blocking=False), 'LAB_AUTHORITY_LEASE_ALREADY_ACTIVE')
         try:
+            require(not self._native_job_faulted, 'LAB_AUTHORITY_NATIVE_JOB_FAULTED')
             policy = self.s.state()['policy']
             require(policy['provider_execution_enabled'] is True and policy['trusted_native_adapter_attested'] is True and
                     policy['native_nf_model_calls_authorized'] == 0, 'PROVIDER_DISPATCH_POLICY_DISABLED')
@@ -116,11 +124,46 @@ class NativeHostAuthority:
                              owner_grant_sha256=signed['owner_grant_sha256'], host_epoch=facts.host_epoch)
                 self._active = dict(lease=lease, plan=plan, reservation=reservation, facts=facts,
                                     envelope=envelope, workspace=workspace, output_dir=output_dir,
-                                    index=0, suspended_verified=False)
-                yield lease
-                require(self._active['index'] == len(PHASES), 'LAB_AUTHORITY_PHASES_INCOMPLETE')
+                                    index=0, suspended_verified=False, job_witness=None, job_drain=None)
+                try:
+                    yield lease
+                    require(self._active['index'] == len(PHASES), 'LAB_AUTHORITY_PHASES_INCOMPLETE')
+                finally:
+                    if self._native_job_witness:
+                        # Keep the independent Job/process duplicates until the
+                        # engine has returned or unwound. Finish inside the
+                        # attestor's host-lease context, before its teardown.
+                        self._finish_native_job(self._active)
         finally:
             self._active = None; self._lock.release()
+
+    def _finish_native_job(self, active):
+        """An uncertain creation/drain poisons this authority instance.
+
+        Not a cross-process fence: restart/recovery and durable exclusivity
+        must be independently enforced by the trusted host attestor.
+        """
+        witness = active['job_witness']
+        if witness is None:
+            if active['index'] >= 3:
+                self._native_job_faulted = True
+                raise ValueError('LAB_AUTHORITY_NATIVE_JOB_CREATION_UNCERTAIN')
+            return
+        try:
+            if active['job_drain'] is None:
+                active['job_drain'] = witness.observe_drained()
+        except BaseException:
+            self._native_job_faulted = True
+            raise
+        finally:
+            try:
+                witness.close()
+            except BaseException:
+                self._native_job_faulted = True
+                # Retain reference for explicit broker recovery; never turn a
+                # failed CloseHandle into permission for another launch.
+                self._job_cleanup_pending = witness
+                raise
 
     def _session(self, lease, plan):
         a = self._active
@@ -132,10 +175,18 @@ class NativeHostAuthority:
         require(a['index'] < len(PHASES) and PHASES[a['index']] == phase, 'LAB_AUTHORITY_PHASE_ORDER')
         if phase == 'before_resume':
             require(a['suspended_verified'], 'LAB_ACTUAL_SUSPENDED_PROCESS_PROOF_REQUIRED')
+        if self._native_job_witness and phase in ('before_resume', 'after_exit'):
+            require(a['job_witness'] is not None, 'LAB_AUTHORITY_NATIVE_JOB_WITNESS_REQUIRED')
+            if phase == 'after_exit' and a['job_drain'] is None:
+                # Observe physical completion even if grant/key verification
+                # then fails; the phase still cannot succeed on that failure.
+                a['job_drain'] = a['job_witness'].observe_drained()
         self._verify_grant(plan, a['reservation'], a['facts'], a['envelope'])
         self.attestor.verify_current(a['facts'], plan=plan, phase=phase)
         if self._protected_key is not None:
             self._verify_grant(plan, a['reservation'], a['facts'], a['envelope'])
+        if self._native_job_witness and phase == 'before_resume':
+            a['job_witness'].observe_before_resume()
         a['index'] += 1
 
     def windows_binding(self, lease, *, plan, cwd, output_dir):
@@ -147,6 +198,15 @@ class NativeHostAuthority:
         a = self._session(lease, plan)
         require(a['index'] == 3 and not a['suspended_verified'] and binding is a['facts'].binding and
                 type(pid) is int and pid > 0 and bool(process_handle) and bool(job_handle), 'LAB_SUSPENDED_PROCESS_SCOPE')
+        if self._native_job_witness:
+            require(a['job_witness'] is None, 'LAB_AUTHORITY_NATIVE_JOB_WITNESS_EXISTS')
+            from nw_windows_cli_engine import MAX_JOB_PROCESSES, MAX_JOB_MEMORY
+            from nw_windows_job_witness import ExpectedRoot, INTERNET, retain_root_job
+            profile = next(p for p in binding.profiles if p.role == plan.role)
+            expected = ExpectedRoot(pid, self._protected_key.owner_sid, profile.sid,
+                                    binding.staged_exe, INTERNET, MAX_JOB_PROCESSES, MAX_JOB_MEMORY)
+            a['job_witness'] = retain_root_job(expected=expected, process_handle=process_handle,
+                                                job_handle=job_handle)
         self.attestor.verify_suspended_process(a['facts'], plan=plan, pid=pid,
                                                process_handle=process_handle, job_handle=job_handle)
         a['suspended_verified'] = True
