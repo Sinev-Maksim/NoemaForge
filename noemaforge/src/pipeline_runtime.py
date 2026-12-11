@@ -459,21 +459,8 @@ def _seconds_from_now(seconds: int) -> str:
 
 
 def _active_unexpired_lease(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
-    now = dt.datetime.now(dt.timezone.utc)
-    rows = conn.execute("SELECT lease_id,owner,task_id,priority,state,acquired_at,expires_at,updated_at,metadata FROM llm_leases WHERE state='active' ORDER BY priority DESC, acquired_at ASC").fetchall()
-    for row in rows:
-        rec = dict(zip(["lease_id", "owner", "task_id", "priority", "state", "acquired_at", "expires_at", "updated_at", "metadata"], row))
-        expires = _parse_ts(str(rec.get("expires_at") or ""))
-        if expires and expires < now:
-            conn.execute("UPDATE llm_leases SET state='expired', updated_at=? WHERE lease_id=?", (nowz(), rec["lease_id"]))
-            conn.commit()
-            continue
-        try:
-            rec["metadata"] = json.loads(str(rec.get("metadata") or "{}"))
-        except Exception:
-            rec["metadata"] = {}
-        return rec
-    return None
+    from pipeline_lease_atomic import active_snapshot
+    return active_snapshot(conn)
 
 
 def upsert_stage_states(conn: sqlite3.Connection, run_id: str, stages: List[str], current_stage: str, status: str) -> None:
@@ -3167,65 +3154,13 @@ def event_log_cmd(args: argparse.Namespace) -> None:
 
 
 def lease_cmd(args: argparse.Namespace) -> None:
+    from pipeline_lease_atomic import command
     state = Path(args.state).resolve() if args.state else DEFAULT_STATE
     conn = db_connect(state)
-    action = args.lease_action
-    if action == "status":
-        active = _active_unexpired_lease(conn)
-        rows = conn.execute("SELECT lease_id,owner,task_id,priority,state,acquired_at,expires_at,updated_at,metadata FROM llm_leases ORDER BY updated_at DESC LIMIT ?", (int(args.limit),)).fetchall()
-        items = []
-        for row in rows:
-            rec = dict(zip(["lease_id", "owner", "task_id", "priority", "state", "acquired_at", "expires_at", "updated_at", "metadata"], row))
-            try:
-                rec["metadata"] = json.loads(str(rec.get("metadata") or "{}"))
-            except Exception:
-                rec["metadata"] = {}
-            items.append(rec)
-        print(json_dumps({"ok": True, "active": active, "items": items, "runtime": runtime_snapshot()}))
-        return
-    if action == "acquire":
-        owner = safe_id(args.owner or "operator")
-        task_id = safe_id(args.task_id or owner)
-        priority = int(args.priority)
-        active = _active_unexpired_lease(conn)
-        if active and not args.preempt:
-            print(json_dumps({"ok": False, "error": "lease_busy", "active": active, "hint": "use --preempt for reviewed urgent takeover"}))
-            raise SystemExit(1)
-        if active and args.preempt:
-            conn.execute("UPDATE llm_leases SET state='preempted', updated_at=? WHERE lease_id=?", (nowz(), active["lease_id"]))
-            emit(conn, "_runtime", "llm_lease_preempted", {"lease_id": active["lease_id"], "by": owner})
-        lease_id = safe_id(args.lease_id or f"lease_{dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')}_{owner}")
-        acquired = nowz()
-        expires = _seconds_from_now(int(args.ttl_seconds))
-        metadata = {"reason": args.reason or "", "mode": "switchable", "max_active_llms": 1}
-        conn.execute(
-            "INSERT OR REPLACE INTO llm_leases(lease_id,owner,task_id,priority,state,acquired_at,expires_at,updated_at,metadata) VALUES(?,?,?,?,?,?,?,?,?)",
-            (lease_id, owner, task_id, priority, "active", acquired, expires, acquired, json_dumps(metadata, pretty=False)),
-        )
-        conn.commit()
-        emit(conn, "_runtime", "llm_lease_acquired", {"lease_id": lease_id, "owner": owner, "task_id": task_id, "priority": priority, "expires_at": expires})
-        print(json_dumps({"ok": True, "lease_id": lease_id, "owner": owner, "task_id": task_id, "priority": priority, "expires_at": expires}))
-        return
-    if action == "release":
-        conn.execute("UPDATE llm_leases SET state='released', updated_at=? WHERE lease_id=?", (nowz(), args.lease_id))
-        conn.commit()
-        emit(conn, "_runtime", "llm_lease_released", {"lease_id": args.lease_id})
-        print(json_dumps({"ok": True, "lease_id": args.lease_id, "state": "released"}))
-        return
-    if action == "preempt":
-        target = args.lease_id
-        if not target:
-            active = _active_unexpired_lease(conn)
-            if not active:
-                print(json_dumps({"ok": True, "changed": False, "reason": "no_active_lease"}))
-                return
-            target = active["lease_id"]
-        conn.execute("UPDATE llm_leases SET state='preempted', updated_at=? WHERE lease_id=?", (nowz(), target))
-        conn.commit()
-        emit(conn, "_runtime", "llm_lease_preempted", {"lease_id": target, "reason": args.reason or "operator preemption"})
-        print(json_dumps({"ok": True, "lease_id": target, "state": "preempted"}))
-        return
-    raise SystemExit(f"unknown lease action: {action}")
+    result = command(conn, args, safe_id=safe_id, runtime_snapshot=runtime_snapshot)
+    print(json_dumps(result))
+    if not result["ok"]:
+        raise SystemExit(1)
 
 
 def executor_step_cmd(args: argparse.Namespace) -> None:
