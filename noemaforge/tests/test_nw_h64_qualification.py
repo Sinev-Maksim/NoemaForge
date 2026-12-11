@@ -1,5 +1,5 @@
 """Local runner policy and real disposable SQLite tests; no native claim."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, redirect_stderr
 import io
 import json
 from pathlib import Path
@@ -80,15 +80,17 @@ class RunnerTests(unittest.TestCase):
             self.assertTrue(q.run_native_cases(None,None,None,None,report))
         self.assertEqual(len(report['cases']),2)
 
-    def _clean_contract(self, *, failed, retire_error=False):
+    def _clean_contract(self, *, failed, retire_error=False, total=1):
         a,f,b,w,t=q.fixture_modules()
         obs=w.RootObservation(123,456,'owner','sid','image',(),True,True,False,True,True)
-        drain=w.DrainObservation(123,456,1 if failed else 0,1,1)
-        evidence=q.normal_exit_evidence(drain,w.JobObservation(w.JOB_FLAGS,1,q.MEMORY,1,0,0,()))
+        drain=w.DrainObservation(123,456,1 if failed else 0,total,total)
+        evidence=q.normal_exit_evidence(drain,w.JobObservation(w.JOB_FLAGS,1,q.MEMORY,total,0,0,()))
         job=mock.Mock();job.create.return_value=obs;job.witness.observe_before_resume.return_value=obs
         job.witness.observe_drained.side_effect=ValueError('JOB_WITNESS_ROOT_EXIT_UNPROVEN')
-        if failed:job.wait_drain.side_effect=q.NormalExitEvidenceError(evidence)
-        else:job.wait_drain.return_value=(drain,evidence)
+        def observed_drain(_journal):
+            q.require_normal_exit(evidence)
+            return drain,evidence
+        job.wait_drain.side_effect=observed_drain
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);db=root/'clean-db'/'pipeline_registry.sqlite'
             with mock.patch.object(q,'profile',return_value=('test-profile','test-sid')),mock.patch.object(q,'prepare_scratch'),mock.patch.object(q,'InertJob',return_value=job),mock.patch.object(q,'retire',side_effect=ValueError('H64_PROFILE_RETIRE_FAILED') if retire_error else None):
@@ -112,6 +114,45 @@ class RunnerTests(unittest.TestCase):
 
     def test_clean_success_releases_real_fence(self):
         self._clean_contract(failed=False)
+
+    def test_clean_lifetime_two_releases_real_fence(self):
+        self._clean_contract(failed=False,total=2)
+
+    def test_clean_lifetime_two_with_exit_failure_keeps_fence(self):
+        self._clean_contract(failed=True,total=2)
+
+    def test_lifetime_totals_are_not_concurrency_limits(self):
+        a,f,b,w,t=q.fixture_modules()
+        for total in (1,2,3,0xffffffff):
+            with self.subTest(total=total):
+                evidence=q.normal_exit_evidence(w.DrainObservation(123,456,0,total,total),
+                    w.JobObservation(w.JOB_FLAGS,1,q.MEMORY,total,0,0,()))
+                q.require_normal_exit(evidence)
+
+    def test_additional_raw_and_derived_guards(self):
+        good={'root_exit':0,'total':2,'derived_drained':2,'raw_total':2,
+              'raw_active':0,'raw_limit_terminated':0,'raw_pid_count':0}
+        for patch in ({'raw_total':1},{'raw_active':1},{'raw_pid_count':1},
+                      {'raw_limit_terminated':1},{'total':0,'derived_drained':0,'raw_total':0},
+                      {'total':0x100000000,'derived_drained':0x100000000,'raw_total':0x100000000},
+                      {'root_exit':False},{'raw_active':False},{'derived_drained':1}):
+            with self.subTest(patch=patch),self.assertRaises(q.NormalExitEvidenceError):
+                q.require_normal_exit({**good,**patch})
+
+    def test_clean_only_never_repeats_crash(self):
+        for status in ('PASS','BLOCKED'):
+            with self.subTest(status=status):
+                clean={'status':status,'error':'H64_NORMAL_EXIT_EVIDENCE'};report={'cases':[]}
+                with mock.patch.object(q,'clean_case',return_value=clean),mock.patch.object(q,'crash_case') as crash:
+                    self.assertEqual(q.run_native_cases(None,None,None,None,report,clean_only=True),status=='PASS')
+                    crash.assert_not_called();self.assertEqual(report['cases'],[clean])
+
+    def test_clean_only_requires_native_only(self):
+        output=io.StringIO()
+        with mock.patch.object(sys,'argv',['runner','--execute-disposable','--clean-only']),mock.patch.object(q.tempfile,'mkdtemp') as temp,redirect_stderr(output):
+            with self.assertRaises(SystemExit) as exc:q.main()
+            self.assertEqual(exc.exception.code,2);temp.assert_not_called()
+        self.assertIn('--clean-only requires --native-only',output.getvalue())
 
     def test_failed_profile_retirement_keeps_real_fence_pending(self):
         self._clean_contract(failed=False,retire_error=True)

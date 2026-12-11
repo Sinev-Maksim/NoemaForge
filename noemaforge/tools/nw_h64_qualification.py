@@ -59,8 +59,16 @@ def normal_exit_evidence(drain, job):
 
 
 def require_normal_exit(evidence):
-    if not (evidence['root_exit'] == 0 and evidence['total'] == evidence['derived_drained'] == 1
-            and evidence['raw_limit_terminated'] == 0):
+    # ActiveProcessLimit bounds simultaneous membership, not lifetime accounting.
+    # Keep both the independent witness and the separate raw snapshot consistent.
+    # TotalProcesses may include unsuccessful associations; no claim about the
+    # identity or successful exit of every process follows from this counter.
+    fields = ('root_exit', 'total', 'derived_drained', 'raw_total', 'raw_active',
+              'raw_limit_terminated', 'raw_pid_count')
+    if not (all(type(evidence[k]) is int for k in fields) and
+            evidence['root_exit'] == 0 and
+            1 <= evidence['total'] == evidence['derived_drained'] == evidence['raw_total'] <= 0xffffffff and
+            evidence['raw_active'] == evidence['raw_pid_count'] == evidence['raw_limit_terminated'] == 0):
         raise NormalExitEvidenceError(evidence)
 
 
@@ -358,7 +366,7 @@ def run_tests():
     return result.testsRun
 
 
-def run_native_cases(n,root,run_id,journal,report):
+def run_native_cases(n,root,run_id,journal,report,*,clean_only=False):
     clean=clean_case(n,root,run_id,journal)
     report['cases'].append(clean)
     # A returned blocked clean case has already confirmed drain, closed handles,
@@ -366,16 +374,20 @@ def run_native_cases(n,root,run_id,journal,report):
     # raises instead and prevents starting the independent crash case.
     if clean['status']=='BLOCKED':
         report['error']=clean['error']
-    report['cases'].append(crash_case(n,root,run_id,journal))
+    if not clean_only:
+        report['cases'].append(crash_case(n,root,run_id,journal))
     return all(case['status']=='PASS' for case in report['cases'])
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--repo',type=Path);p.add_argument('--execute-disposable',action='store_true');p.add_argument('--native-only',action='store_true',help='Do not rerun the unchanged 36 tests; use only with recorded prior Windows PASS on these exact pins');args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--repo',type=Path);p.add_argument('--execute-disposable',action='store_true');p.add_argument('--native-only',action='store_true',help='Do not rerun the unchanged 36 tests; use only with recorded prior Windows PASS on these exact pins')
+    p.add_argument('--clean-only',action='store_true',help='Only repeat the clean case; requires --native-only and recorded prior crash PASS on identical pins')
+    args=p.parse_args()
     if args.native_only and not args.execute_disposable:p.error('--native-only requires --execute-disposable')
+    if args.clean_only and not args.native_only:p.error('--clean-only requires --native-only')
     plan={'commit':COMMIT,'source_pins':PINS,'cases':['36 targeted tests','native_clean','native_crash_before_resume'],
           'fixed_worker':'system PowerShell exit 0','network_capabilities':0,'profile_count':2,
-          'provider_calls':0,'real_grant':False,'release':'BLOCKED','native_only_supported':True}
+          'provider_calls':0,'real_grant':False,'release':'BLOCKED','native_only_supported':True,'clean_only_supported':True}
     if not args.execute_disposable:
         print(json.dumps({'status':'H64_PLAN_ONLY',**plan},sort_keys=True));return 0
     report={'status':'H64_DIAGNOSTIC_BLOCKED','commit':COMMIT,'provider_calls':0,'real_grant':False,
@@ -393,11 +405,13 @@ def main():
         report['tests_status']='NOT_RERUN_REQUIRES_PRIOR_EXACT_WINDOWS_PASS' if args.native_only else 'PASS'
         from nw_h54_role_fixture import Native
         n=Native();run_id=uuid.uuid4().hex;journal=root/'cleanup.jsonl';record(journal,'approved_disposable',run_id=run_id)
-        if run_native_cases(n,root,run_id,journal,report):
-            # Only after both cases retired their exact new profiles. The crash DB
+        report['crash_status']='NOT_RERUN_REQUIRES_PRIOR_EXACT_WINDOWS_PASS' if args.clean_only else 'SELECTED'
+        if run_native_cases(n,root,run_id,journal,report,clean_only=args.clean_only):
+            # Only after selected cases retired their exact new profiles. The crash DB
             # is deliberately pending; deletion here is scratch disposal, not recovery.
             shutil.rmtree(root);report['scratch']=None;report['cleanup_verified']=True
-            report['status']='H64_NATIVE_FENCE_CASES_PASS' if args.native_only else 'H64_NATIVE_FENCE_DIAGNOSTIC_PASS'
+            report['status']=('H64_NATIVE_CLEAN_CASE_PASS' if args.clean_only else
+                              'H64_NATIVE_FENCE_CASES_PASS' if args.native_only else 'H64_NATIVE_FENCE_DIAGNOSTIC_PASS')
         else:
             # Keep both disposable DBs and the journal for diagnosis; no recovery.
             report['profiles_retired']=all(case['profile_retired'] for case in report['cases'])
