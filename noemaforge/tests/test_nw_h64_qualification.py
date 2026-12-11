@@ -40,6 +40,82 @@ class RunnerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'H64_AUDIT_DRIFT'):q.check_pending(db,(f.OPEN,f.BOUND))
             finally:ticket.close()
 
+    def test_normal_exit_evidence_is_exact_and_json_safe(self):
+        a,f,b,w,t=q.fixture_modules()
+        drain=w.DrainObservation(123,456,0,1,1)
+        job=w.JobObservation(w.JOB_FLAGS,1,q.MEMORY,1,0,0,())
+        evidence=q.normal_exit_evidence(drain,job)
+        self.assertEqual(evidence,{'root_exit':0,'root_exit_hex':'0x00000000','total':1,
+            'derived_drained':1,'raw_total':1,'raw_active':0,'raw_limit_terminated':0,'raw_pid_count':0})
+        q.require_normal_exit(evidence);self.assertEqual(json.loads(json.dumps(evidence)),evidence)
+
+    def test_normal_exit_predicates_still_fail_closed(self):
+        a,f,b,w,t=q.fixture_modules()
+        job=w.JobObservation(w.JOB_FLAGS,1,q.MEMORY,1,0,0,())
+        for drain,raw in ((w.DrainObservation(123,456,0xC0000142,1,1),job),
+                          (w.DrainObservation(123,456,0,2,2),job),
+                          (w.DrainObservation(123,456,0,1,0),job),
+                          (w.DrainObservation(123,456,0,1,1),w.JobObservation(w.JOB_FLAGS,1,q.MEMORY,1,0,1,()))):
+            with self.subTest(drain=drain,raw=raw):
+                evidence=q.normal_exit_evidence(drain,raw)
+                with self.assertRaises(q.NormalExitEvidenceError) as error:q.require_normal_exit(evidence)
+                self.assertEqual(error.exception.evidence,evidence)
+
+    def test_failed_clean_after_confirmed_cleanup_does_not_skip_crash(self):
+        clean={'case':'native_clean','status':'BLOCKED','error':'H64_NORMAL_EXIT_EVIDENCE'}
+        crash={'case':'native_crash_before_resume','status':'PASS'};report={'cases':[]}
+        with mock.patch.object(q,'clean_case',return_value=clean),mock.patch.object(q,'crash_case',return_value=crash) as run:
+            self.assertFalse(q.run_native_cases(None,None,None,None,report));run.assert_called_once()
+        self.assertEqual(report,{'cases':[clean,crash],'error':'H64_NORMAL_EXIT_EVIDENCE'})
+
+    def test_uncertain_cleanup_prevents_crash(self):
+        with mock.patch.object(q,'clean_case',side_effect=ValueError('H64_PROFILE_RETIRE_FAILED')),mock.patch.object(q,'crash_case') as run:
+            with self.assertRaisesRegex(ValueError,'H64_PROFILE_RETIRE_FAILED'):
+                q.run_native_cases(None,None,None,None,{'cases':[]})
+            run.assert_not_called()
+
+    def test_both_successful_cases(self):
+        report={'cases':[]}
+        with mock.patch.object(q,'clean_case',return_value={'status':'PASS'}),mock.patch.object(q,'crash_case',return_value={'status':'PASS'}):
+            self.assertTrue(q.run_native_cases(None,None,None,None,report))
+        self.assertEqual(len(report['cases']),2)
+
+    def _clean_contract(self, *, failed, retire_error=False):
+        a,f,b,w,t=q.fixture_modules()
+        obs=w.RootObservation(123,456,'owner','sid','image',(),True,True,False,True,True)
+        drain=w.DrainObservation(123,456,1 if failed else 0,1,1)
+        evidence=q.normal_exit_evidence(drain,w.JobObservation(w.JOB_FLAGS,1,q.MEMORY,1,0,0,()))
+        job=mock.Mock();job.create.return_value=obs;job.witness.observe_before_resume.return_value=obs
+        job.witness.observe_drained.side_effect=ValueError('JOB_WITNESS_ROOT_EXIT_UNPROVEN')
+        if failed:job.wait_drain.side_effect=q.NormalExitEvidenceError(evidence)
+        else:job.wait_drain.return_value=(drain,evidence)
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);db=root/'clean-db'/'pipeline_registry.sqlite'
+            with mock.patch.object(q,'profile',return_value=('test-profile','test-sid')),mock.patch.object(q,'prepare_scratch'),mock.patch.object(q,'InertJob',return_value=job),mock.patch.object(q,'retire',side_effect=ValueError('H64_PROFILE_RETIRE_FAILED') if retire_error else None):
+                if retire_error:
+                    with self.assertRaisesRegex(ValueError,'H64_PROFILE_RETIRE_FAILED'):
+                        q.clean_case(None,root,'test',root/'cleanup.jsonl')
+                else:
+                    result=q.clean_case(None,root,'test',root/'cleanup.jsonl')
+                    self.assertEqual(result['status'],'BLOCKED' if failed else 'PASS')
+                    self.assertEqual(result['root_exit'],drain.exit_code)
+                    self.assertTrue(result['profile_retired'])
+                job.close.assert_called_once_with()
+                if failed or retire_error:
+                    self.assertEqual(q.check_pending(db,(f.OPEN,f.BOUND)),{'pid':123,'creation_ticks':456})
+                else:
+                    with q.closing(t.connect(db)) as c:
+                        self.assertEqual(a.active_snapshot(c)['owner'],'next')
+
+    def test_clean_error_keeps_real_fence_pending(self):
+        self._clean_contract(failed=True)
+
+    def test_clean_success_releases_real_fence(self):
+        self._clean_contract(failed=False)
+
+    def test_failed_profile_retirement_keeps_real_fence_pending(self):
+        self._clean_contract(failed=False,retire_error=True)
+
     def test_default_plan_no_mutation(self):
         output=io.StringIO()
         with mock.patch.object(sys,'argv',['runner']),mock.patch.object(q.tempfile,'mkdtemp') as temp,mock.patch.object(q.subprocess,'run') as run,redirect_stdout(output):

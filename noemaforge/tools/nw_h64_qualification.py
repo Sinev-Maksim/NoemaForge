@@ -43,6 +43,27 @@ def need(ok, code):
         raise ValueError(code)
 
 
+class NormalExitEvidenceError(ValueError):
+    """The witness observed drain, but the fixed diagnostic worker failed its contract."""
+    def __init__(self, evidence):
+        super().__init__('H64_NORMAL_EXIT_EVIDENCE')
+        self.evidence = evidence
+
+
+def normal_exit_evidence(drain, job):
+    # Fixed scalar observations only; never log the process environment or command output.
+    return {'root_exit': drain.exit_code, 'root_exit_hex': f'0x{drain.exit_code:08X}',
+            'total': drain.total, 'derived_drained': drain.terminated,
+            'raw_total': job.total, 'raw_active': job.active,
+            'raw_limit_terminated': job.limit_terminated, 'raw_pid_count': len(job.pids)}
+
+
+def require_normal_exit(evidence):
+    if not (evidence['root_exit'] == 0 and evidence['total'] == evidence['derived_drained'] == 1
+            and evidence['raw_limit_terminated'] == 0):
+        raise NormalExitEvidenceError(evidence)
+
+
 def blob(raw):
     return hashlib.sha1(b'blob '+str(len(raw)).encode('ascii')+b'\0'+raw).hexdigest()
 
@@ -192,7 +213,7 @@ class InertJob:
             if initialized:n.DeleteProcThreadAttributeList(attrs)
             if sid:need(not bool(n.LocalFree(sid)),'H64_SID_FREE_FAILED')
 
-    def wait_drain(self):
+    def wait_drain(self,journal):
         n=self.n;_,_,_,w,_=fixture_modules()
         need(n.ResumeThread(self.pi.hThread)==1,'H64_RESUME_FAILED')
         need(n.WaitForSingleObject(self.pi.hProcess,20000)==0,'H64_ROOT_EXIT_TIMEOUT')
@@ -202,8 +223,10 @@ class InertJob:
             if job.active==0:break
             need(time.monotonic()<end,'H64_JOB_DRAIN_TIMEOUT');time.sleep(.02)
         drain=self.witness.observe_drained()
-        need(drain.exit_code==0 and drain.total==drain.terminated==1 and job.limit_terminated==0,'H64_NORMAL_EXIT_EVIDENCE')
-        return drain,job.limit_terminated
+        evidence=normal_exit_evidence(drain,job)
+        record(journal,'normal_exit_observation',**evidence)
+        require_normal_exit(evidence)
+        return drain,evidence
 
     def close(self,*,abort=False):
         n=self.n;errors=[]
@@ -253,11 +276,23 @@ def clean_case(n,root,run_id,journal):
         except ValueError as e:need(str(e)=='JOB_WITNESS_ROOT_EXIT_UNPROVEN','H64_WRONG_ROOT_DENIAL')
         else:raise ValueError('H64_LIVE_ROOT_DRAIN_ACCEPTED')
         need(job.witness.observe_before_resume()==obs,'H64_ROOT_DRIFT');fence.verify(bound=True)
-        drain,raw=job.wait_drain();job.close();closed=True
+        try:
+            drain,evidence=job.wait_drain(journal)
+        except NormalExitEvidenceError as e:
+            # Exact root already signaled and independent witness verified drain.
+            # Do NOT complete the fence on a failed worker contract. Only after
+            # clean handle close and exact profile retirement can crash run safely.
+            job.close();closed=True
+            retire(n,name,journal)
+            need(check_pending(db,(f.OPEN,f.BOUND))=={'pid':obs.pid,'creation_ticks':obs.creation_ticks},'H64_FAILED_EXIT_FENCE_LOST')
+            return {'case':'native_clean','status':'BLOCKED','error':str(e),**e.evidence,
+                    'witness_drain_observed':True,'pre_resume_denial':True,'next_lease':False,
+                    'fence_pending':True,'profile_retired':True,'audit':['OPEN','BOUND']}
+        job.close();closed=True
         retire(n,name,journal)
         fence.complete(drain);check_closed(db,drain)
-        return {'case':'native_clean','root_exit':drain.exit_code,'total':drain.total,'raw_limit_terminated':raw,
-                'derived_drained':drain.terminated,'pre_resume_denial':True,'next_lease':True,'profile_retired':True,
+        return {'case':'native_clean','status':'PASS',**evidence,'witness_drain_observed':True,
+                'pre_resume_denial':True,'next_lease':True,'profile_retired':True,
                 'audit':['OPEN','BOUND','CLOSED']}
     finally:
         try:
@@ -300,7 +335,7 @@ def crash_case(n,root,run_id,journal):
         # The single owned root never resumed; no native Job drain assertion is
         # made after handle loss, and no completion/recovery API is called.
         n.check(n.CloseHandle,h);h=None;retire(n,name,journal)
-        return {'case':'native_crash_before_resume','broker_exit':37,'root_exit_signaled':True,
+        return {'case':'native_crash_before_resume','status':'PASS','broker_exit':37,'root_exit_signaled':True,
                 'fence_pending':True,'job_drain_attested':False,'profile_retired':True,'audit':['OPEN','BOUND']}
     finally:
         try:
@@ -323,11 +358,24 @@ def run_tests():
     return result.testsRun
 
 
+def run_native_cases(n,root,run_id,journal,report):
+    clean=clean_case(n,root,run_id,journal)
+    report['cases'].append(clean)
+    # A returned blocked clean case has already confirmed drain, closed handles,
+    # retired the exact profile and verified pending audit. Any uncertain cleanup
+    # raises instead and prevents starting the independent crash case.
+    if clean['status']=='BLOCKED':
+        report['error']=clean['error']
+    report['cases'].append(crash_case(n,root,run_id,journal))
+    return all(case['status']=='PASS' for case in report['cases'])
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--repo',type=Path);p.add_argument('--execute-disposable',action='store_true');args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--repo',type=Path);p.add_argument('--execute-disposable',action='store_true');p.add_argument('--native-only',action='store_true',help='Do not rerun the unchanged 36 tests; use only with recorded prior Windows PASS on these exact pins');args=p.parse_args()
+    if args.native_only and not args.execute_disposable:p.error('--native-only requires --execute-disposable')
     plan={'commit':COMMIT,'source_pins':PINS,'cases':['36 targeted tests','native_clean','native_crash_before_resume'],
           'fixed_worker':'system PowerShell exit 0','network_capabilities':0,'profile_count':2,
-          'provider_calls':0,'real_grant':False,'release':'BLOCKED'}
+          'provider_calls':0,'real_grant':False,'release':'BLOCKED','native_only_supported':True}
     if not args.execute_disposable:
         print(json.dumps({'status':'H64_PLAN_ONLY',**plan},sort_keys=True));return 0
     report={'status':'H64_DIAGNOSTIC_BLOCKED','commit':COMMIT,'provider_calls':0,'real_grant':False,
@@ -340,15 +388,19 @@ def main():
         need(args.repo is not None and args.repo.is_dir(),'H64_REPO_REQUIRED')
         root=Path(tempfile.mkdtemp(prefix='nw-h64-')).resolve();report['scratch']=str(root)
         env=isolated_env(root);stage(args.repo.resolve(),root,env);os.environ.clear();os.environ.update(env)
-        report['verified_source_files']=len(PINS);report['tests']=run_tests()
+        report['verified_source_files']=len(PINS)
+        report['tests']=0 if args.native_only else run_tests()
+        report['tests_status']='NOT_RERUN_REQUIRES_PRIOR_EXACT_WINDOWS_PASS' if args.native_only else 'PASS'
         from nw_h54_role_fixture import Native
         n=Native();run_id=uuid.uuid4().hex;journal=root/'cleanup.jsonl';record(journal,'approved_disposable',run_id=run_id)
-        report['cases'].append(clean_case(n,root,run_id,journal))
-        report['cases'].append(crash_case(n,root,run_id,journal))
-        # Only after both cases retired their exact new profiles. The crash DB
-        # is deliberately pending; deletion here is scratch disposal, not recovery.
-        shutil.rmtree(root);report['scratch']=None;report['cleanup_verified']=True
-        report['status']='H64_NATIVE_FENCE_DIAGNOSTIC_PASS'
+        if run_native_cases(n,root,run_id,journal,report):
+            # Only after both cases retired their exact new profiles. The crash DB
+            # is deliberately pending; deletion here is scratch disposal, not recovery.
+            shutil.rmtree(root);report['scratch']=None;report['cleanup_verified']=True
+            report['status']='H64_NATIVE_FENCE_CASES_PASS' if args.native_only else 'H64_NATIVE_FENCE_DIAGNOSTIC_PASS'
+        else:
+            # Keep both disposable DBs and the journal for diagnosis; no recovery.
+            report['profiles_retired']=all(case['profile_retired'] for case in report['cases'])
     except Exception as e:
         # Retain scratch/journal on ANY uncertain cleanup or failed assertion.
         report['error']=str(e)[:160] if isinstance(e,ValueError) and str(e).startswith(('H64_','H54_','JOB_WITNESS_','physical_fence_','lease_')) else type(e).__name__
