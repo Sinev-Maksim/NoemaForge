@@ -181,6 +181,63 @@ class AuthorityFenceTests(unittest.TestCase):
         self.assertEqual(self.head(),f.CLOSED);self.assertIsNotNone(a.active_snapshot(self.c))
         self.assertFalse(self.authority._lock.locked())
 
+    def test_protected_db_pin_requires_matching_owner_and_path(self):
+        from windows_canonical_db_guard import DbPin
+        from dataclasses import replace
+        pin=DbPin(r'C:\NW\state',OWNER,123,4)
+        opts=dict(protected_key=KEY_PIN,load_grant=lambda _: {},attestor=self.attestor,claim_root=self.root,
+                  native_job_witness=True,physical_lease=self.pin)
+        for bad in (replace(pin,owner='S-1-5-21-9-8-7-6'),pin,object()):
+            with self.assertRaisesRegex(ValueError,'LAB_AUTHORITY_PROTECTED_DB_SCOPE'):
+                h.NativeHostAuthority(self.supervisor,**opts,protected_db_pin=bad)
+        with self.assertRaisesRegex(ValueError,'LAB_AUTHORITY_PROTECTED_DB_SCOPE'):
+            h.NativeHostAuthority(self.supervisor,**{**opts,'physical_lease':None},protected_db_pin=pin)
+
+    def test_guard_lifetime_and_precommit_failure_through_authority(self):
+        from windows_canonical_db_guard import DbPin
+        import windows_canonical_db_guard as g
+        from test_nw_guarded_physical_fence import FakeGuard
+        pin=DbPin(r'C:\NW\state',OWNER,123,4);guard=FakeGuard(self.db)
+        with mock.patch.object(b,'_guard_matches',return_value=True),mock.patch.object(g,'retain_db_guard',return_value=guard) as retain:
+            self.authority=h.NativeHostAuthority(self.supervisor,protected_key=KEY_PIN,
+                load_grant=lambda _: {},attestor=self.attestor,claim_root=self.root,
+                native_job_witness=True,physical_lease=self.pin,protected_db_pin=pin)
+            self.authority._verify_grant=mock.Mock(return_value={'owner_grant_sha256':'d'*64})
+            with self.assertRaisesRegex(ValueError,'DB_GUARD_TEST_DRIFT'):
+                with self.fixture() as (p,ctx),ctx as lease:
+                    self.run_phases(p,lease)
+                    self.assertFalse(guard.closed);guard.fail_at=guard.calls+3
+            retain.assert_called_once_with(pin)
+        self.assertEqual(self.order,['host_enter','claim','witness_close','host_exit'])
+        self.assertTrue(guard.closed);self.assertEqual(self.head(),f.BOUND);self.assert_blocked()
+
+    def test_guard_rejection_prevents_permanent_claim(self):
+        from windows_canonical_db_guard import DbPin
+        import windows_canonical_db_guard as g
+        pin=DbPin(r'C:\NW\state',OWNER,123,4)
+        with mock.patch.object(b,'_guard_matches',return_value=True),mock.patch.object(g,'retain_db_guard',side_effect=ValueError('DB_GUARD_TEST_DRIFT')):
+            self.authority=h.NativeHostAuthority(self.supervisor,protected_key=KEY_PIN,
+                load_grant=lambda _: {},attestor=self.attestor,claim_root=self.root,
+                native_job_witness=True,physical_lease=self.pin,protected_db_pin=pin)
+            self.authority._verify_grant=mock.Mock(return_value={'owner_grant_sha256':'d'*64})
+            with self.assertRaisesRegex(ValueError,'DB_GUARD_TEST_DRIFT'):
+                with self.fixture() as (p,ctx),ctx:self.fail('entered')
+        self.assertIsNone(self.head());self.assertNotIn('claim',self.order)
+
+    def test_fence_close_failure_poisoned_authority_retains_reference(self):
+        # Job/host teardown already succeeded: a committed CLOSED is not rolled back.
+        original=b.BrokerPhysicalFence.close
+        with mock.patch.object(b.BrokerPhysicalFence,'close',side_effect=ValueError('DB close uncertain')):
+            with self.assertRaisesRegex(ValueError,'DB close uncertain'):
+                with self.fixture() as (p,ctx),ctx as lease:self.run_phases(p,lease)
+        try:
+            self.assertTrue(self.authority._native_job_faulted)
+            self.assertIsInstance(self.authority._db_cleanup_pending,b.BrokerPhysicalFence)
+            self.assertEqual(self.head(),f.CLOSED)
+            with self.assertRaisesRegex(ValueError,'LAB_AUTHORITY_NATIVE_JOB_FAULTED'):
+                with self.fixture() as (p,ctx),ctx:self.fail('entered')
+        finally:original(self.authority._db_cleanup_pending)
+
     def test_signed_task_mismatch_creates_no_fence(self):
         with self.assertRaisesRegex(ValueError,'LAB_AUTHORITY_PHYSICAL_TASK_SCOPE'):
             with self.fixture(task='other') as (p,ctx),ctx:self.fail('entered')

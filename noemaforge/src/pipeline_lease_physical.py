@@ -182,13 +182,20 @@ def _matching_active(conn, scope, now, *, fresh):
     return active
 
 
-def reserve(conn, *, scope):
+def _checkpoint(callback):
+    """Trusted broker-only metadata check, inside the SQLite transaction."""
+    if callback is not None:
+        callback()
+
+
+def reserve(conn, *, scope, checkpoint=None):
     """Durably reserve before a process can be created. No TTL/auto-recovery."""
     from pipeline_lease_atomic import _transaction
     require(type(scope) is FenceScope, 'physical_fence_scope_invalid')
     ticket = FenceTicket(scope, secrets.token_bytes(32))
     rec = {'scope': asdict(scope), 'ticket_sha256': _digest(ticket), 'root': None}
     with _transaction(conn):
+        _checkpoint(checkpoint)
         now = datetime.now(timezone.utc)
         _durable(conn)
         assert_available(conn)
@@ -197,6 +204,7 @@ def reserve(conn, *, scope):
         found = conn.execute("SELECT 1 FROM events WHERE run_id=? AND json_extract(payload,'$.scope.call_id')=? LIMIT 1", (RUN, scope.call_id)).fetchone()
         require(found is None, 'physical_fence_call_reused')
         _write(conn, active, now, rec); _event(conn, now, OPEN, rec)
+        _checkpoint(checkpoint)
     return ticket
 
 
@@ -210,29 +218,33 @@ def _owned(conn, ticket, now, *, fresh):
     return kind, rec, _matching_active(conn, ticket.scope, now, fresh=fresh)
 
 
-def bind_root(conn, *, ticket, pid, creation_ticks):
+def bind_root(conn, *, ticket, pid, creation_ticks, checkpoint=None):
     """Bind exactly one independently observed original root before resume."""
     from pipeline_lease_atomic import _transaction
     root = _root(pid, creation_ticks)
     with _transaction(conn):
+        _checkpoint(checkpoint)
         now = datetime.now(timezone.utc)
         _durable(conn)
         kind, rec, active = _owned(conn, ticket, now, fresh=True)
         require(kind == OPEN, 'physical_fence_root_already_bound')
         rec = {**rec, 'root': root}
         _write(conn, active, now, rec); _event(conn, now, BOUND, rec)
+        _checkpoint(checkpoint)
 
 
-def verify(conn, *, ticket, bound):
+def verify(conn, *, ticket, bound, checkpoint=None):
     """Re-read fresh scope before create/resume. Not an authorization."""
     from pipeline_lease_atomic import _transaction
     require(type(bound) is bool, 'physical_fence_record_invalid')
     with _transaction(conn):
+        _checkpoint(checkpoint)
         kind, _, _ = _owned(conn, ticket, datetime.now(timezone.utc), fresh=True)
         require(kind == (BOUND if bound else OPEN), 'physical_fence_phase_drift')
+        _checkpoint(checkpoint)
 
 
-def complete(conn, *, ticket, pid, creation_ticks, exit_code, total, terminated):
+def complete(conn, *, ticket, pid, creation_ticks, exit_code, total, terminated, checkpoint=None):
     """Record trusted same-root drain after teardown. No release on uncertainty.
 
     Values alone do not prove OS drain. Only the broker's retained witness
@@ -241,6 +253,7 @@ def complete(conn, *, ticket, pid, creation_ticks, exit_code, total, terminated)
     """
     from pipeline_lease_atomic import _transaction
     with _transaction(conn):
+        _checkpoint(checkpoint)
         now = datetime.now(timezone.utc)
         _durable(conn)
         kind, rec, active = _owned(conn, ticket, now, fresh=False)
@@ -249,3 +262,5 @@ def complete(conn, *, ticket, pid, creation_ticks, exit_code, total, terminated)
         rec = {**rec, 'drain': {'exit_code': exit_code, 'total': total, 'terminated': terminated}}
         _record(rec, CLOSED)
         _write(conn, active, now, None); _event(conn, now, CLOSED, rec)
+        # Failure here rolls back marker removal and CLOSED together.
+        _checkpoint(checkpoint)

@@ -51,7 +51,7 @@ class ProtectedOwnerKey:
 class NativeHostAuthority:
     """Strictly ordered, one-use host session; no default attestor or key loader."""
     def __init__(self, supervisor, *, trusted_key=None, protected_key=None, load_grant, attestor, claim_root,
-                 native_job_witness=False, physical_lease=None):
+                 native_job_witness=False, physical_lease=None, protected_db_pin=None):
         raw_mode = type(trusted_key) is bytes and len(trusted_key) >= 32 and protected_key is None
         store_mode = trusted_key is None and type(protected_key) is ProtectedOwnerKey
         require((raw_mode or store_mode) and callable(load_grant) and
@@ -62,7 +62,16 @@ class NativeHostAuthority:
             from nw_native_physical_fence import PhysicalLeasePin
             require(type(physical_lease) is PhysicalLeasePin and native_job_witness and store_mode,
                     'LAB_AUTHORITY_PHYSICAL_FENCE_REQUIRES_NATIVE_WITNESS')
+        if protected_db_pin is not None:
+            from nw_native_physical_fence import _guard_matches
+            from windows_canonical_db_guard import DbPin
+            require(physical_lease is not None and store_mode and
+                    type(protected_db_pin) is DbPin and protected_db_pin.owner == protected_key.owner_sid and
+                    _guard_matches(protected_db_pin, Path(physical_lease.database)),
+                    'LAB_AUTHORITY_PROTECTED_DB_SCOPE')
         self._physical_lease = physical_lease
+        self._protected_db_pin = protected_db_pin
+        self._db_cleanup_pending = None
         # Raw-key injection remains for explicit synthetic/legacy callers only.
         # Protected mode has no cached key, env lookup or fallback.
         self.s = supervisor; self.key = trusted_key; self.load_grant = load_grant
@@ -136,7 +145,11 @@ class NativeHostAuthority:
                     scope = FenceScope(pin.lease_id, pin.owner, pin.task_id, plan.call_id,
                                        plan.role, facts.host_epoch, facts.scope_sha256, plan.digest())
                     # Reserve before claim or any possible native process creation.
-                    fence = BrokerPhysicalFence(pin=pin, scope=scope)
+                    if self._protected_db_pin is None:
+                        # Explicit legacy/diagnostic configuration, not a live attestation.
+                        fence = BrokerPhysicalFence(pin=pin, scope=scope)
+                    else:
+                        fence = BrokerPhysicalFence(pin=pin, scope=scope, guard_pin=self._protected_db_pin)
                 claim_launch(self.claim_root, call_id=plan.call_id, launch_sha256=plan.digest(),
                              owner_grant_sha256=signed['owner_grant_sha256'], host_epoch=facts.host_epoch)
                 self._active = dict(lease=lease, plan=plan, reservation=reservation, facts=facts,
@@ -161,7 +174,12 @@ class NativeHostAuthority:
         finally:
             try:
                 if fence is not None:
-                    fence.close()
+                    try:
+                        fence.close()
+                    except BaseException:
+                        self._native_job_faulted = True
+                        self._db_cleanup_pending = fence
+                        raise
             finally:
                 self._active = None; self._lock.release()
 
