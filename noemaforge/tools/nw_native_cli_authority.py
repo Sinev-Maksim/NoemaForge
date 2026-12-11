@@ -51,13 +51,18 @@ class ProtectedOwnerKey:
 class NativeHostAuthority:
     """Strictly ordered, one-use host session; no default attestor or key loader."""
     def __init__(self, supervisor, *, trusted_key=None, protected_key=None, load_grant, attestor, claim_root,
-                 native_job_witness=False):
+                 native_job_witness=False, physical_lease=None):
         raw_mode = type(trusted_key) is bytes and len(trusted_key) >= 32 and protected_key is None
         store_mode = trusted_key is None and type(protected_key) is ProtectedOwnerKey
         require((raw_mode or store_mode) and callable(load_grant) and
                 attestor is not None, 'LAB_AUTHORITY_DEPENDENCIES_REQUIRED')
         require(type(native_job_witness) is bool and (not native_job_witness or store_mode),
                 'LAB_AUTHORITY_NATIVE_JOB_REQUIRES_PROTECTED_KEY')
+        if physical_lease is not None:
+            from nw_native_physical_fence import PhysicalLeasePin
+            require(type(physical_lease) is PhysicalLeasePin and native_job_witness and store_mode,
+                    'LAB_AUTHORITY_PHYSICAL_FENCE_REQUIRES_NATIVE_WITNESS')
+        self._physical_lease = physical_lease
         # Raw-key injection remains for explicit synthetic/legacy callers only.
         # Protected mode has no cached key, env lookup or fallback.
         self.s = supervisor; self.key = trusted_key; self.load_grant = load_grant
@@ -89,6 +94,8 @@ class NativeHostAuthority:
     @contextmanager
     def acquire(self, *, plan, reservation, grant, workspace, output_dir):
         require(self._lock.acquire(blocking=False), 'LAB_AUTHORITY_LEASE_ALREADY_ACTIVE')
+        fence = None
+        fully_completed = False
         try:
             require(not self._native_job_faulted, 'LAB_AUTHORITY_NATIVE_JOB_FAULTED')
             policy = self.s.state()['policy']
@@ -120,11 +127,22 @@ class NativeHostAuthority:
                 if self._protected_key is not None:
                     require(self._verify_grant(plan, reservation, facts, envelope) == signed,
                             'LAB_AUTHORITY_GRANT_DRIFT')
+                if self._physical_lease is not None:
+                    from pipeline_lease_physical import FenceScope
+                    from nw_native_physical_fence import BrokerPhysicalFence
+                    pin = self._physical_lease
+                    require(envelope['payload']['task_id'] == pin.task_id,
+                            'LAB_AUTHORITY_PHYSICAL_TASK_SCOPE')
+                    scope = FenceScope(pin.lease_id, pin.owner, pin.task_id, plan.call_id,
+                                       plan.role, facts.host_epoch, facts.scope_sha256, plan.digest())
+                    # Reserve before claim or any possible native process creation.
+                    fence = BrokerPhysicalFence(pin=pin, scope=scope)
                 claim_launch(self.claim_root, call_id=plan.call_id, launch_sha256=plan.digest(),
                              owner_grant_sha256=signed['owner_grant_sha256'], host_epoch=facts.host_epoch)
                 self._active = dict(lease=lease, plan=plan, reservation=reservation, facts=facts,
                                     envelope=envelope, workspace=workspace, output_dir=output_dir,
-                                    index=0, suspended_verified=False, job_witness=None, job_drain=None)
+                                    index=0, suspended_verified=False, job_witness=None, job_drain=None,
+                                    physical_fence=fence)
                 try:
                     yield lease
                     require(self._active['index'] == len(PHASES), 'LAB_AUTHORITY_PHASES_INCOMPLETE')
@@ -134,8 +152,18 @@ class NativeHostAuthority:
                         # engine has returned or unwound. Finish inside the
                         # attestor's host-lease context, before its teardown.
                         self._finish_native_job(self._active)
+                fully_completed = True
+            # Only a normal exit of ALL phases, witness close and host teardown
+            # reaches completion. Any uncertain error leaves a durable block.
+            if fence is not None:
+                require(fully_completed, 'LAB_AUTHORITY_PHYSICAL_COMPLETION_UNPROVEN')
+                fence.complete(self._active['job_drain'])
         finally:
-            self._active = None; self._lock.release()
+            try:
+                if fence is not None:
+                    fence.close()
+            finally:
+                self._active = None; self._lock.release()
 
     def _finish_native_job(self, active):
         """An uncertain creation/drain poisons this authority instance.
@@ -187,6 +215,9 @@ class NativeHostAuthority:
             self._verify_grant(plan, a['reservation'], a['facts'], a['envelope'])
         if self._native_job_witness and phase == 'before_resume':
             a['job_witness'].observe_before_resume()
+        fence = a.get('physical_fence')
+        if fence is not None and phase != 'after_exit':
+            fence.verify(bound=phase == 'before_resume')
         a['index'] += 1
 
     def windows_binding(self, lease, *, plan, cwd, output_dir):
@@ -207,6 +238,9 @@ class NativeHostAuthority:
                                     binding.staged_exe, INTERNET, MAX_JOB_PROCESSES, MAX_JOB_MEMORY)
             a['job_witness'] = retain_root_job(expected=expected, process_handle=process_handle,
                                                 job_handle=job_handle)
+            fence = a.get('physical_fence')
+            if fence is not None:
+                fence.bind_root(a['job_witness'].observe_before_resume())
         self.attestor.verify_suspended_process(a['facts'], plan=plan, pid=pid,
                                                process_handle=process_handle, job_handle=job_handle)
         a['suspended_verified'] = True

@@ -86,8 +86,19 @@ def _active_row(conn, now):
 
 def active_snapshot(conn):
     """Read only; ambiguity is an error, not an available resource."""
-    rec, expired = _active_row(conn, datetime.now(timezone.utc))
-    return None if expired else rec
+    # Read a consistent snapshot; an expired logical lease must not report
+    # an available resource while its physical fence is outstanding.
+    from pipeline_lease_physical import assert_available
+    owned = not conn.in_transaction
+    if owned:
+        conn.execute('BEGIN')
+    try:
+        assert_available(conn)
+        rec, expired = _active_row(conn, datetime.now(timezone.utc))
+        return None if expired else rec
+    finally:
+        if owned:
+            conn.execute('ROLLBACK')
 
 
 def _event(conn, now, kind, payload):
@@ -117,6 +128,8 @@ def acquire(conn, *, owner, task_id, priority=50, ttl_seconds=600,
     lid = _id(lease_id if lease_id is not None else 'lease_' + uuid.uuid4().hex)
     with _transaction(conn):
         now = datetime.now(timezone.utc)
+        from pipeline_lease_physical import assert_available
+        assert_available(conn)
         if conn.execute('SELECT 1 FROM llm_leases WHERE lease_id=?', (lid,)).fetchone():
             raise LeaseError('lease_id_reused')
         active, expired = _active_row(conn, now)
@@ -145,6 +158,8 @@ def finish(conn, *, lease_id=None, preempt=False, reason=''):
         raise LeaseError('lease_invalid_id')
     with _transaction(conn):
         now = datetime.now(timezone.utc)
+        from pipeline_lease_physical import assert_available
+        assert_available(conn)
         active, expired = _active_row(conn, now)
         if active is None or (lease_id is not None and active['lease_id'] != lease_id):
             if lease_id is None:
