@@ -261,6 +261,34 @@ def role_case(n,root,role,run_id,journal,row):
     row.update(status='PASS',stage='done')
 
 
+def verify_restrictive_drift(fence,row):
+    # Independently confirm the intended mutation; a generic failure is not
+    # evidence of this particular policy denial. Compare sanitized metadata.
+    before=row['metadata_before_guard']['directory']
+    after=row['metadata_after_drift']['directory']
+    owner=[0,3,0x001f01ff,'OWNER'];system=[0,3,0x001f01ff,'SYSTEM']
+    label=[[17,3,3,'S-1-16-8192']]
+    def protected(d):
+        return (d.get('exists') is True and d.get('owner_matches') is True and
+                type(d.get('control')) is int and d['control']&0x1014==0x1014 and
+                d.get('label')==label)
+    need(protected(before) and protected(after) and
+         before.get('dacl') in ([owner,system],[system,owner]) and
+         after.get('dacl')==[owner],'H65_RESTRICTIVE_ACL_EVIDENCE')
+    try:fence.verify(bound=False)
+    except ValueError as e:
+        row['guard_error']=error_code(e)
+        # verify_descriptor first checks len(dacl)==2, before the directory
+        # branch. Removing SYSTEM leaves one ACE and triggers this exact code.
+        need(str(e)=='DB_GUARD_DACL_DRIFT','H65_UNEXPECTED_DRIFT_CODE')
+    else:raise ValueError('H65_DRIFT_ACCEPTED')
+    try:fence.verify(bound=False)
+    except ValueError as e:
+        row['sticky_error']=error_code(e)
+        need(str(e)=='physical_fence_database_drift','H65_STICKY_DENIAL_CODE')
+    else:raise ValueError('H65_FAULTED_GUARD_REUSED')
+
+
 def drift_case(n,root,journal,row):
     import nw_h64_qualification as h
     import windows_canonical_db_guard as g
@@ -276,16 +304,14 @@ def drift_case(n,root,journal,row):
         h.record(journal,'restrict_scratch_directory_system_ace');n.acl(db.parent,'/remove:g','*S-1-5-18')
         row['metadata_after_drift']=metadata(g,g._Native(),db.parent,n.owner)
         row['stage']='guard_drift_denial'
-        try:fence.verify(bound=False)
-        except ValueError as e:need(str(e)=='DB_GUARD_DIRECTORY_DACL','H65_UNEXPECTED_DRIFT_CODE');row['guard_error']=str(e)
-        else:raise ValueError('H65_DRIFT_ACCEPTED')
-        try:fence.verify(bound=False)
-        except ValueError as e:need(str(e)=='physical_fence_database_drift','H65_STICKY_DENIAL_CODE')
-        else:raise ValueError('H65_FAULTED_GUARD_REUSED')
+        verify_restrictive_drift(fence,row)
         need(h.check_pending(db,(f.OPEN,)) is None,'H65_DRIFT_FENCE_LOST')
         row.update(fence_pending=True,audit=['OPEN'],sticky_denial=True,stage='cleanup')
     finally:fence.close()
-    row.update(status='PASS',stage='done')
+    # Reopen through canonical operations after guard/SQLite handles close.
+    # No ticket reconstruction or recovery, even in this disposable case.
+    need(h.check_pending(db,(f.OPEN,)) is None,'H65_DRIFT_FENCE_LOST_AFTER_CLOSE')
+    row.update(status='PASS',stage='done',pending_after_close=True)
 
 
 def run_cases(n,root,run_id,journal,report,selected):

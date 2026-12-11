@@ -83,6 +83,82 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'H65_TEST_FAILURE'):q.run_cases(None,None,None,None,report,('implementer','drift'))
         self.assertEqual(len(report['cases']),1);d.assert_not_called()
 
+    def drift_metadata(self):
+        # Exact Windows observations returned by the v2 operator run.
+        owner=[0,3,2032127,'OWNER'];system=[0,3,2032127,'SYSTEM']
+        common={'exists':True,'owner_matches':True,'label':[[17,3,3,'S-1-16-8192']]}
+        return {'metadata_before_guard':{'directory':{**common,'control':38932,'dacl':[system,owner]}},
+                'metadata_after_drift':{'directory':{**common,'control':39956,'dacl':[owner]}}}
+
+    def test_exact_drift_code_and_sticky_denial(self):
+        from unittest.mock import Mock
+        from test_windows_canonical_db_guard import DIR, OWNER
+        from dataclasses import replace
+        row=self.drift_metadata();fence=Mock()
+        # Actual policy implementation proves which error is raised first.
+        with self.assertRaisesRegex(ValueError,'^DB_GUARD_DACL_DRIFT$') as cm:
+            g.verify_descriptor(OWNER,replace(DIR,control=39956,dacl=(DIR.dacl[0],)),directory=True)
+        fence.verify.side_effect=[cm.exception,ValueError('physical_fence_database_drift')]
+        q.verify_restrictive_drift(fence,row)
+        self.assertEqual(row['guard_error'],'DB_GUARD_DACL_DRIFT')
+        self.assertEqual(row['sticky_error'],'physical_fence_database_drift')
+        self.assertEqual(fence.verify.call_count,2)
+
+    def test_drift_requires_observed_removal_and_no_other_policy_change(self):
+        from unittest.mock import Mock
+        for change in ({'dacl':[]},{'control':0x14},{'owner_matches':False},{'label':[]},{'exists':False},
+                       {'dacl':[[0,3,2032127,'OWNER'],[0,3,2032127,'OTHER']]}):
+            row=self.drift_metadata();row['metadata_after_drift']['directory'].update(change);fence=Mock()
+            with self.assertRaisesRegex(ValueError,'H65_RESTRICTIVE_ACL_EVIDENCE'):q.verify_restrictive_drift(fence,row)
+            fence.verify.assert_not_called()
+
+    def test_drift_rejects_unexpected_code_and_preserves_it(self):
+        from unittest.mock import Mock
+        row=self.drift_metadata();fence=Mock();fence.verify.side_effect=ValueError('DB_GUARD_OWNER_DRIFT')
+        with self.assertRaisesRegex(ValueError,'H65_UNEXPECTED_DRIFT_CODE'):q.verify_restrictive_drift(fence,row)
+        self.assertEqual(row['guard_error'],'DB_GUARD_OWNER_DRIFT')
+        self.assertEqual(fence.verify.call_count,1)
+
+    def test_drift_rejects_success_or_nonsticky_failure(self):
+        from unittest.mock import Mock
+        for side,code in (([None],'H65_DRIFT_ACCEPTED'),
+                          ([ValueError('DB_GUARD_DACL_DRIFT'),None],'H65_FAULTED_GUARD_REUSED'),
+                          ([ValueError('DB_GUARD_DACL_DRIFT'),ValueError('DB_GUARD_UNAVAILABLE')],'H65_STICKY_DENIAL_CODE')):
+            fence=Mock();fence.verify.side_effect=side
+            with self.assertRaisesRegex(ValueError,code):q.verify_restrictive_drift(fence,self.drift_metadata())
+
+    def test_drift_case_real_sqlite_exact_guard_fake_native_and_reopen(self):
+        from contextlib import closing
+        from dataclasses import replace
+        from unittest.mock import Mock
+        import nw_h64_qualification as h
+        import nw_native_physical_fence as b
+        import pipeline_lease_atomic as a
+        import pipeline_lease_physical as f
+        from test_pipeline_lease_physical import connect, LEASE_SCHEMA, EVENT_SCHEMA
+        from test_windows_canonical_db_guard import Fake, ROOT, PIN, OWNER, DIR, OBSERVED
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td).resolve();state=root/'state-drift';state.mkdir();db=state/q.DB
+            with closing(connect(db)) as c:
+                c.execute('PRAGMA journal_mode=WAL');c.execute(LEASE_SCHEMA);c.execute(EVENT_SCHEMA);c.commit()
+                a.acquire(c,owner='broker',task_id='task',lease_id='lease-1')
+            native=Fake();native.desc[ROOT]=replace(DIR,control=38932);native.desc[ROOT/g.DB]=OBSERVED
+            native.sidecars();native.desc[ROOT/g.WAL]=native.desc[ROOT/g.SHM]=OBSERVED
+            fake_broker=Mock(owner=OWNER)
+            def remove(path,*args):
+                self.assertEqual((path,args),(state,('/remove:g','*S-1-5-18')))
+                native.desc[ROOT]=replace(DIR,control=39956,dacl=(DIR.dacl[0],))
+            fake_broker.acl.side_effect=remove
+            def fixture(n,p,row):
+                self.assertEqual(p,state);row.update(metadata_before_guard=self.drift_metadata()['metadata_before_guard']);return db,PIN
+            def facts(*args):return self.drift_metadata()['metadata_after_drift']
+            row={};journal=root/'cleanup.jsonl'
+            with patch.object(q,'provision',side_effect=fixture),patch.object(q,'metadata',side_effect=facts),patch.object(g,'_Native',return_value=native),patch.object(b,'_guard_matches',return_value=True):
+                q.drift_case(fake_broker,root,journal,row)
+            self.assertEqual(row['status'],'PASS');self.assertEqual(row['audit'],['OPEN'])
+            self.assertTrue(row['pending_after_close']);self.assertTrue(row['sticky_denial']);self.assertFalse(native.opened)
+            self.assertEqual(row['guard_error'],'DB_GUARD_DACL_DRIFT');self.assertEqual(h.check_pending(db,(f.OPEN,)),None)
+
     def test_stage_exact_bytes_and_pin_rejection(self):
         if not q.shutil.which('git'):self.fail('git required for staging test')
         with tempfile.TemporaryDirectory() as td:
