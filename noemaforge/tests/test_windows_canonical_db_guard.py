@@ -17,6 +17,9 @@ DIR=g.Descriptor(OWNER,0x1014,((0,3,g.FULL,OWNER),(0,3,g.FULL,g.SYSTEM)),((17,3,
 FILE=g.Descriptor(OWNER,0x14,((0,16,g.FULL,OWNER),(0,16,g.FULL,g.SYSTEM)),((17,16,3,g.MEDIUM),))
 EXPLICIT=replace(FILE,control=0x1014,dacl=tuple((a,0,b,c) for a,_,b,c in FILE.dacl),label=((17,0,3,g.MEDIUM),))
 
+# Exact observed descriptor on all three files in the Windows H65 run.
+OBSERVED=replace(EXPLICIT,control=0x8814,label=FILE.label)
+
 def sid(s):
     n=list(map(int,s.split('-')[1:]));return bytes((n[0],len(n)-2))+n[1].to_bytes(6,'big')+struct.pack('<'+'I'*(len(n)-2),*n[2:])
 
@@ -50,6 +53,17 @@ class Fake:
 class PolicyTests(unittest.TestCase):
     def test_exact_policies(self):
         for d,is_dir in ((DIR,True),(FILE,False),(EXPLICIT,False)):g.verify_descriptor(OWNER,d,directory=is_dir)
+    def test_observed_windows_file_policy(self):
+        g.verify_descriptor(OWNER,OBSERVED,directory=False)
+        with self.assertRaises(ValueError):g.verify_descriptor(OWNER,OBSERVED,directory=True)
+    def test_observed_variant_refuses_other_control_label_and_aces(self):
+        for d in (replace(OBSERVED,control=0x14),replace(OBSERVED,control=0x8c14),
+                  replace(OBSERVED,control=0x881c),replace(OBSERVED,label=EXPLICIT.label),
+                  replace(OBSERVED,label=((17,16,1,g.MEDIUM),)),
+                  replace(OBSERVED,dacl=(OBSERVED.dacl[0],(0,0,g.FULL,'S-1-1-0'))),
+                  replace(OBSERVED,dacl=(OBSERVED.dacl[0],(0,0,1,g.SYSTEM))),
+                  replace(OBSERVED,dacl=(OBSERVED.dacl[0],FILE.dacl[1]))):
+            with self.subTest(d=d),self.assertRaises(ValueError):g.verify_descriptor(OWNER,d,directory=False)
     def test_decode_preserves_flags(self):
         for rows in (DIR.dacl,FILE.dacl,FILE.label):self.assertEqual(g.decode_acl(acl(rows)),rows)
     def test_binary_invalid_flags_types_and_length(self):
@@ -85,6 +99,19 @@ class GuardTests(unittest.TestCase):
         with self.guard() as x:
             self.assertEqual(len(self.n.opened),4);self.n.sidecars();x.verify_active();x.verify_active();self.assertEqual(len(self.n.opened),4)
         self.assertFalse(self.n.opened);self.assertEqual(len(set(self.n.closes)),len(self.n.closes))
+    def test_observed_variant_all_files_and_live_pair(self):
+        self.n.desc[ROOT/g.DB]=OBSERVED
+        with self.guard() as x:
+            self.n.sidecars()
+            self.n.desc[ROOT/g.WAL]=self.n.desc[ROOT/g.SHM]=OBSERVED
+            x.verify_active();x.verify_active()
+    def test_observed_variant_does_not_bypass_parent_protection(self):
+        self.n.desc[ROOT/g.DB]=OBSERVED;self.n.sidecars()
+        self.n.desc[ROOT/g.WAL]=self.n.desc[ROOT/g.SHM]=OBSERVED
+        x=self.guard();x.verify_active();self.n.desc[ROOT]=replace(DIR,control=0x14)
+        with self.assertRaisesRegex(ValueError,'DIRECTORY_DACL'):x.verify_active()
+        self.n.desc[ROOT]=DIR
+        with self.assertRaisesRegex(ValueError,'UNAVAILABLE'):x.verify_active()
     def test_missing_sidecars_faults(self):
         x=self.guard()
         with self.assertRaises(ValueError):x.verify_active()

@@ -83,8 +83,18 @@ def verify_descriptor(expected_owner, observed, *, directory):
         # Protected explicit file policy OR exact inherited owner/SYSTEM policy.
         explicit={(0,0,FULL,SYSTEM),(0,0,FULL,expected_owner)}
         inherited={(0,0x10,FULL,SYSTEM),(0,0x10,FULL,expected_owner)}
+        # Actual NTFS/SQLite qualification also returned 0x8814: a
+        # self-relative descriptor with SACL auto-inherited, DACL present,
+        # SACL present, but neither DACL_PROTECTED nor DACL_AUTO_INHERITED.
+        # Accept ONLY this observed exact effective file policy, with its
+        # inherited mandatory label; never infer where the ACEs originated.
+        # The guard independently verifies the protected parent each time.
+        observed_explicit = (observed.control == 0x8814 and
+                             observed.label == ((0x11,0x10,3,MEDIUM),) and
+                             set(observed.dacl) == explicit)
         need((bool(observed.control&0x1000) and set(observed.dacl)==explicit) or
-             (not observed.control&0x1000 and set(observed.dacl)==inherited),'DB_GUARD_FILE_DACL')
+             (not observed.control&0x1000 and set(observed.dacl)==inherited) or
+             observed_explicit,'DB_GUARD_FILE_DACL')
         need(observed.label in (((0x11,0,3,MEDIUM),),((0x11,0x10,3,MEDIUM),)),'DB_GUARD_FILE_MIC')
 
 
