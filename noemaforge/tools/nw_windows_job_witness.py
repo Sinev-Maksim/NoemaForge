@@ -46,7 +46,7 @@ class _Extended(C.Structure):
 class _Accounting(C.Structure):
     _fields_ = [('user', C.c_int64), ('kernel', C.c_int64),
                 ('period_user', C.c_int64), ('period_kernel', C.c_int64),
-                ('faults', _D), ('total', _D), ('active', _D), ('terminated', _D)]
+                ('faults', _D), ('total', _D), ('active', _D), ('limit_terminated', _D)]
 
 
 class _ProcessList(C.Structure):
@@ -122,12 +122,13 @@ class JobObservation:
     job_memory: int
     total: int
     active: int
-    terminated: int
+    limit_terminated: int  # Win32: terminated because of a limit violation
     pids: tuple
 
 
 @dataclass(frozen=True)
 class DrainObservation:
+    """Derived drained count, not Win32 TotalTerminatedProcesses."""
     pid: int
     creation_ticks: int
     exit_code: int
@@ -142,8 +143,8 @@ def _limits(expected, job):
             (JOB_FLAGS, expected.process_limit, expected.job_memory),
             'JOB_WITNESS_LIMIT_DRIFT')
     require(all(type(x) is int and 0 <= x <= 0xffffffff for x in
-                (job.total, job.active, job.terminated)) and
-            job.total == job.active + job.terminated and
+                (job.total, job.active, job.limit_terminated)) and
+            job.active <= job.total and job.limit_terminated <= job.total and
             job.active <= expected.process_limit and type(job.pids) is tuple and
             len(job.pids) == job.active and len(set(job.pids)) == job.active and
             all(type(p) is int and 0 < p <= 0xffffffff for p in job.pids),
@@ -159,7 +160,7 @@ def _validate_root(expected, root, job):
             root.appcontainer is True and root.elevated is False and
             root.in_job is True and root.alive is True, 'JOB_WITNESS_ROOT_DRIFT')
     _limits(expected, job)
-    require((job.total, job.active, job.terminated, job.pids) ==
+    require((job.total, job.active, job.limit_terminated, job.pids) ==
             (1, 1, 0, (expected.pid,)), 'JOB_WITNESS_NOT_FRESH_SINGLE_ROOT')
 
 
@@ -300,7 +301,7 @@ class _Native:
         require(pids.assigned == pids.listed == acc.active and pids.listed <= 8,
                 'JOB_WITNESS_JOB_LIST_DRIFT')
         return JobObservation(ext.basic.flags, ext.basic.active_limit, ext.job_memory,
-                              acc.total, acc.active, acc.terminated, tuple(pids.pids[:pids.listed]))
+                              acc.total, acc.active, acc.limit_terminated, tuple(pids.pids[:pids.listed]))
 
 
 class _Witness:
@@ -339,11 +340,11 @@ class _Witness:
         code = n.exit_code(self._process); first = n.job(self._job); second = n.job(self._job)
         _limits(self._expected, first); _limits(self._expected, second)
         require(first == second and first.active == 0 and first.total >= 1 and
-                first.terminated == first.total and first.pids == () and
+                first.limit_terminated == 0 and first.pids == () and
                 type(code) is int and 0 <= code <= 0xffffffff,
                 'JOB_WITNESS_DRAIN_UNPROVEN')
         self._drained = True
-        return DrainObservation(root.pid, root.creation_ticks, code, first.total, first.terminated)
+        return DrainObservation(root.pid, root.creation_ticks, code, first.total, first.total)
 
     def close(self):
         # No implicit success, termination or lease release, even on failure.

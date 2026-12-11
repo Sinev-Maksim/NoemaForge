@@ -14,7 +14,7 @@ IMAGE = r'C:\NW\bin\claude.exe'
 EXPECTED = w.ExpectedRoot(123, OWNER, PACKAGE, IMAGE, ())
 ROOT = w.RootObservation(123, 456, OWNER, PACKAGE, IMAGE, (), True, True, False, True, True)
 JOB = w.JobObservation(w.JOB_FLAGS, 8, 2 * 1024**3, 1, 1, 0, (123,))
-DRAINED = replace(JOB, total=3, active=0, terminated=3, pids=())
+DRAINED = replace(JOB, total=3, active=0, limit_terminated=0, pids=())
 
 
 class FakeNative:
@@ -78,13 +78,13 @@ class PolicyTests(unittest.TestCase):
                 w._validate_root(EXPECTED, ROOT, replace(JOB, **changed))
 
     def test_fresh_job_only(self):
-        for changed in (dict(total=2, active=2, pids=(123,124)), dict(total=2, terminated=1),
-                        dict(pids=(124,)), dict(active=0,pids=(),terminated=1)):
+        for changed in (dict(total=2, active=2, pids=(123,124)), dict(total=2, limit_terminated=1),
+                        dict(pids=(124,)), dict(active=0,pids=(),limit_terminated=1)):
             with self.assertRaisesRegex(ValueError,'JOB_WITNESS_NOT_FRESH_SINGLE_ROOT'):
                 w._validate_root(EXPECTED, ROOT, replace(JOB, **changed))
 
     def test_accounting_ambiguity(self):
-        for changed in (dict(total=2), dict(pids=(123,123),active=2,total=2),
+        for changed in (dict(total=0), dict(limit_terminated=2), dict(pids=(123,123),active=2,total=2),
                         dict(active=-1), dict(pids=(True,)), dict(pids=[])):
             with self.assertRaisesRegex(ValueError,'JOB_WITNESS_ACCOUNTING_DRIFT'):
                 w._validate_root(EXPECTED, ROOT, replace(JOB, **changed))
@@ -157,12 +157,20 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn('PASS',result.status); self.assertIn('NO_DISPATCH',result.status)
         with self.assertRaisesRegex(ValueError,'JOB_WITNESS_DRAINED'):x.observe_drained()
 
+    def test_normal_single_exit_zero_win32_limit_terminations(self):
+        n,x=self.make();n.is_alive=False;n.observed_job=replace(DRAINED,total=1)
+        self.assertEqual(x.observe_drained(),w.DrainObservation(123,456,0,1,1))
+
+    def test_limit_violation_not_clean_drain(self):
+        n,x=self.make();n.is_alive=False;n.observed_job=replace(DRAINED,limit_terminated=1)
+        with self.assertRaisesRegex(ValueError,'JOB_WITNESS_DRAIN_UNPROVEN'):x.observe_drained()
+
     def test_active_root_even_if_job_empty_rejected(self):
         n,x=self.make();n.observed_job=DRAINED
         with self.assertRaisesRegex(ValueError,'JOB_WITNESS_ROOT_EXIT_UNPROVEN'):x.observe_drained()
 
     def test_dead_root_with_live_child_rejected(self):
-        n,x=self.make();n.is_alive=False;n.observed_job=replace(JOB,total=2,terminated=1,pids=(124,))
+        n,x=self.make();n.is_alive=False;n.observed_job=replace(JOB,total=2,limit_terminated=0,pids=(124,))
         with self.assertRaisesRegex(ValueError,'JOB_WITNESS_DRAIN_UNPROVEN'):x.observe_drained()
 
     def test_dead_root_wrong_identity_rejected(self):
@@ -171,11 +179,11 @@ class LifecycleTests(unittest.TestCase):
 
     def test_inconsistent_drain_snapshots_rejected(self):
         n,x=self.make();n.is_alive=False
-        with mock.patch.object(n,'job',side_effect=[DRAINED,replace(DRAINED,total=4,terminated=4)]):
+        with mock.patch.object(n,'job',side_effect=[DRAINED,replace(DRAINED,total=4)]):
             with self.assertRaisesRegex(ValueError,'JOB_WITNESS_DRAIN_UNPROVEN'):x.observe_drained()
 
     def test_empty_new_job_is_not_drain(self):
-        n,x=self.make();n.is_alive=False;n.observed_job=replace(DRAINED,total=0,terminated=0)
+        n,x=self.make();n.is_alive=False;n.observed_job=replace(DRAINED,total=0,limit_terminated=0)
         with self.assertRaisesRegex(ValueError,'JOB_WITNESS_DRAIN_UNPROVEN'):x.observe_drained()
 
     def test_root_exit_code_259_valid_if_signaled(self):
