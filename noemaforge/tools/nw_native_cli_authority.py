@@ -7,7 +7,7 @@ protected-store mode reloads its pinned key for every grant verification.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import threading
 import re
 from typing import Protocol, ContextManager
@@ -51,7 +51,7 @@ class ProtectedOwnerKey:
 class NativeHostAuthority:
     """Strictly ordered, one-use host session; no default attestor or key loader."""
     def __init__(self, supervisor, *, trusted_key=None, protected_key=None, load_grant, attestor, claim_root,
-                 native_job_witness=False, physical_lease=None, protected_db_pin=None):
+                 native_job_witness=False, physical_lease=None, protected_db_pin=None, protected_claim_pin=None):
         raw_mode = type(trusted_key) is bytes and len(trusted_key) >= 32 and protected_key is None
         store_mode = trusted_key is None and type(protected_key) is ProtectedOwnerKey
         require((raw_mode or store_mode) and callable(load_grant) and
@@ -69,6 +69,15 @@ class NativeHostAuthority:
                     type(protected_db_pin) is DbPin and protected_db_pin.owner == protected_key.owner_sid and
                     _guard_matches(protected_db_pin, Path(physical_lease.database)),
                     'LAB_AUTHORITY_PROTECTED_DB_SCOPE')
+        if protected_claim_pin is not None:
+            from windows_claim_guard import ClaimPin, disjoint_claim_root
+            require(type(protected_claim_pin) is ClaimPin and protected_db_pin is not None and
+                    protected_claim_pin.owner == protected_key.owner_sid and
+                    Path(protected_claim_pin.directory) == Path(claim_root) and
+                    disjoint_claim_root(protected_claim_pin, protected_db_pin.directory, protected_key.root),
+                    'LAB_AUTHORITY_PROTECTED_CLAIM_SCOPE')
+        self._protected_claim_pin = protected_claim_pin
+        self._claim_cleanup_pending = None
         self._physical_lease = physical_lease
         self._protected_db_pin = protected_db_pin
         self._db_cleanup_pending = None
@@ -104,6 +113,7 @@ class NativeHostAuthority:
     def acquire(self, *, plan, reservation, grant, workspace, output_dir):
         require(self._lock.acquire(blocking=False), 'LAB_AUTHORITY_LEASE_ALREADY_ACTIVE')
         fence = None
+        claim_guard = None
         fully_completed = False
         try:
             require(not self._native_job_faulted, 'LAB_AUTHORITY_NATIVE_JOB_FAULTED')
@@ -136,6 +146,13 @@ class NativeHostAuthority:
                 if self._protected_key is not None:
                     require(self._verify_grant(plan, reservation, facts, envelope) == signed,
                             'LAB_AUTHORITY_GRANT_DRIFT')
+                if self._protected_claim_pin is not None:
+                    from windows_claim_guard import retain_claim_guard, disjoint_claim_root
+                    require(disjoint_claim_root(self._protected_claim_pin, str(workspace), str(output_dir),
+                            facts.binding.ledger_root, facts.binding.scratch_dir,
+                            str(PureWindowsPath(facts.binding.staged_exe).parent),
+                            *(p.config_dir for p in facts.binding.profiles)), 'LAB_AUTHORITY_CLAIM_SCOPE_OVERLAP')
+                    claim_guard = retain_claim_guard(self._protected_claim_pin)
                 if self._physical_lease is not None:
                     from pipeline_lease_physical import FenceScope
                     from nw_native_physical_fence import BrokerPhysicalFence
@@ -150,12 +167,15 @@ class NativeHostAuthority:
                         fence = BrokerPhysicalFence(pin=pin, scope=scope)
                     else:
                         fence = BrokerPhysicalFence(pin=pin, scope=scope, guard_pin=self._protected_db_pin)
-                claim_launch(self.claim_root, call_id=plan.call_id, launch_sha256=plan.digest(),
-                             owner_grant_sha256=signed['owner_grant_sha256'], host_epoch=facts.host_epoch)
+                claim_args = dict(call_id=plan.call_id, launch_sha256=plan.digest(),
+                                  owner_grant_sha256=signed['owner_grant_sha256'], host_epoch=facts.host_epoch)
+                if claim_guard is not None: claim_guard.verify()
+                claim_launch(self.claim_root, **claim_args)
+                if claim_guard is not None: claim_guard.retain_claim(**claim_args)
                 self._active = dict(lease=lease, plan=plan, reservation=reservation, facts=facts,
                                     envelope=envelope, workspace=workspace, output_dir=output_dir,
                                     index=0, suspended_verified=False, job_witness=None, job_drain=None,
-                                    physical_fence=fence)
+                                    physical_fence=fence, claim_guard=claim_guard)
                 try:
                     yield lease
                     require(self._active['index'] == len(PHASES), 'LAB_AUTHORITY_PHASES_INCOMPLETE')
@@ -168,6 +188,19 @@ class NativeHostAuthority:
                 fully_completed = True
             # Only a normal exit of ALL phases, witness close and host teardown
             # reaches completion. Any uncertain error leaves a durable block.
+            if claim_guard is not None:
+                require(fully_completed, 'LAB_AUTHORITY_CLAIM_COMPLETION_UNPROVEN')
+                claim_guard.verify()
+                # Close after host teardown and drain, before fence completion.
+                # An uncertain close must never clear the durable fence.
+                try:
+                    claim_guard.close()
+                except BaseException:
+                    self._native_job_faulted = True
+                    self._claim_cleanup_pending = claim_guard
+                    claim_guard = None
+                    raise
+                claim_guard = None
             if fence is not None:
                 require(fully_completed, 'LAB_AUTHORITY_PHYSICAL_COMPLETION_UNPROVEN')
                 fence.complete(self._active['job_drain'])
@@ -181,7 +214,15 @@ class NativeHostAuthority:
                         self._db_cleanup_pending = fence
                         raise
             finally:
-                self._active = None; self._lock.release()
+                try:
+                    if claim_guard is not None:
+                        try: claim_guard.close()
+                        except BaseException:
+                            self._native_job_faulted = True
+                            self._claim_cleanup_pending = claim_guard
+                            raise
+                finally:
+                    self._active = None; self._lock.release()
 
     def _finish_native_job(self, active):
         """An uncertain creation/drain poisons this authority instance.
@@ -236,6 +277,8 @@ class NativeHostAuthority:
         fence = a.get('physical_fence')
         if fence is not None and phase != 'after_exit':
             fence.verify(bound=phase == 'before_resume')
+        claim_guard = a.get('claim_guard')
+        if claim_guard is not None: claim_guard.verify()
         a['index'] += 1
 
     def windows_binding(self, lease, *, plan, cwd, output_dir):
@@ -261,4 +304,6 @@ class NativeHostAuthority:
                 fence.bind_root(a['job_witness'].observe_before_resume())
         self.attestor.verify_suspended_process(a['facts'], plan=plan, pid=pid,
                                                process_handle=process_handle, job_handle=job_handle)
+        claim_guard = a.get('claim_guard')
+        if claim_guard is not None: claim_guard.verify()
         a['suspended_verified'] = True
