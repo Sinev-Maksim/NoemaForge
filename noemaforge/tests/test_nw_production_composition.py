@@ -21,8 +21,9 @@ import nw_native_cli_round_driver as r
 import nw_native_physical_fence as f
 from windows_canonical_db_guard import DbPin, DB
 from windows_claim_guard import ClaimPin
+from test_windows_host_artifact_guard import RUNTIME, SCOPE, TEST as BASELINE
 
-OWNER='S-1-5-21-1-2-3-1001'
+OWNER=RUNTIME.owner
 POLICY={'provider_execution_enabled':True,'trusted_native_adapter_attested':True,'native_nf_model_calls_authorized':0}
 
 
@@ -39,7 +40,7 @@ class CompositionTests(unittest.TestCase):
 
     def make_authority(self, **kw):
         opts=dict(protected_key=self.key,physical_lease=self.physical,protected_db_pin=self.db,
-                  protected_claim_pin=self.claim,claim_root=self.claim.directory,
+                  protected_claim_pin=self.claim,protected_artifact_pins=RUNTIME,claim_root=self.claim.directory,
                   native_job_witness=True,load_grant=self.loader,attestor=self.attestor)
         opts.update(kw)
         # Platform-independent comparison for this synthetic Windows config.
@@ -47,13 +48,13 @@ class CompositionTests(unittest.TestCase):
             return a.NativeHostAuthority(self.supervisor,**opts)
 
     def test_complete_config_is_not_attestation(self):
-        self.assertEqual(c.protected_pins(self.authority,supervisor=self.supervisor),c.ProductionPins(self.key,self.physical,self.db,self.claim))
+        self.assertEqual(c.protected_pins(self.authority,supervisor=self.supervisor),c.ProductionPins(self.key,self.physical,self.db,self.claim,RUNTIME))
         with self.assertRaisesRegex(ValueError,'LAB_ACTUAL_HOST_ATTESTOR_UNAVAILABLE'):
             c.require_live_composition(self.authority,self.engine,supervisor=self.supervisor)
         self.assertFalse(self.attestor.mock_calls);self.loader.assert_not_called()
 
     def test_every_mandatory_pin(self):
-        for field in ('_protected_key','_physical_lease','_protected_db_pin','_protected_claim_pin'):
+        for field in ('_protected_key','_physical_lease','_protected_db_pin','_protected_claim_pin','_protected_artifact_pins'):
             with self.subTest(field=field),patch.object(self.authority,field,None),self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_PROTECTED_PINS_REQUIRED'):
                 c.require_live_authority(self.authority)
 
@@ -63,7 +64,7 @@ class CompositionTests(unittest.TestCase):
                 c.require_live_authority(self.authority)
 
     def test_fault_and_unclosed_handles(self):
-        for changes in ({'_native_job_faulted':True},{'_job_cleanup_pending':object()},{'_db_cleanup_pending':object()},{'_claim_cleanup_pending':object()}):
+        for changes in ({'_native_job_faulted':True},{'_job_cleanup_pending':object()},{'_db_cleanup_pending':object()},{'_claim_cleanup_pending':object()},{'_artifact_cleanup_pending':object()}):
             with self.subTest(changes=changes),patch.multiple(self.authority,**changes),self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_AUTHORITY_FAULTED'):
                 c.require_live_authority(self.authority)
 
@@ -88,12 +89,12 @@ class CompositionTests(unittest.TestCase):
                             ({'physical_lease':replace(self.physical,database=r'C:\NW\other\pipeline_registry.sqlite')},'DB_SCOPE'),
                             ({'physical_lease':replace(self.physical,database=r'C:\NW\state\..\state\pipeline_registry.sqlite')},'DB_SCOPE')):
             with self.subTest(kwargs=kwargs),self.assertRaisesRegex(ValueError,code):
-                c.ProductionPins(**dict(owner_key=self.key,physical_lease=self.physical,database=self.db,claims=self.claim)|kwargs)
+                c.ProductionPins(**dict(owner_key=self.key,physical_lease=self.physical,database=self.db,claims=self.claim,artifacts=RUNTIME)|kwargs)
 
     def test_protected_root_overlap(self):
         for root in (self.db.directory,r'c:\nw\STATE\keys',r'C:\NW'):
             with self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_PROTECTED_ROOT_OVERLAP'):
-                c.ProductionPins(replace(self.key,root=root),self.physical,self.db,self.claim)
+                c.ProductionPins(replace(self.key,root=root),self.physical,self.db,self.claim,RUNTIME)
 
     def test_claim_root_must_match(self):
         with patch.object(self.authority,'claim_root',Path(r'C:\NW\other')),self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_CLAIM_SCOPE'):
@@ -111,7 +112,7 @@ class CompositionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_RUNTIME_ROOT_OVERLAP'):
             pins.check_runtime_scope(**{**args,'profile_roots':(r'C:\NW\keys',r'C:\NW\codex')})
         with self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_RUNTIME_ROOT_OVERLAP'):
-            c.ProductionPins(replace(self.key,root=r'C:\Users\Owner\.claude\keys'),self.physical,self.db,self.claim).check_runtime_scope(**args)
+            c.ProductionPins(replace(self.key,root=r'C:\Users\Owner\.claude\keys'),self.physical,self.db,self.claim,RUNTIME).check_runtime_scope(**args)
 
     def test_transport_refuses_before_reservation_or_host(self):
         args=dict(role='implementer',call_id='c1',prompt='inert',cwd=None,stdout=None,stderr=None,timeout_sec=60,claude_estimate_cap_usd='3')
@@ -144,12 +145,21 @@ class CompositionTests(unittest.TestCase):
             root=Path(td).resolve();work=root/'work';work.mkdir();out=root/'out';out.mkdir();ledger=root/'ledger';ledger.mkdir()
             self.supervisor.ledger.root=ledger;self.supervisor.ledger.lease.return_value=nullcontext()
             permit=Mock();scope=Mock();driver=r.NativeCliRoundDriver(self.supervisor,self.transport,permits=permit,scope=scope)
-            with self.assertRaisesRegex(ValueError,'LAB_ACTUAL_HOST_ATTESTOR_UNAVAILABLE'):
+            with self.assertRaisesRegex(ValueError,'ARTIFACT_BASELINE_SCOPE|DB_GUARD_PATH'):
                 driver.one_round(task_id='task',grant_id='g',workspace=work,base_test_sha='a'*64,prompt='inert',output_dir=out,call_ids=('i1','r1'),implementer_cap='3')
             self.supervisor._preview_lab_event_locked.assert_not_called();self.supervisor._append_lab_event_locked.assert_not_called()
             self.assertFalse(permit.mock_calls);self.assertFalse(scope.mock_calls);self.assertEqual(list(out.iterdir()),[])
             with patch.object(driver,'transport',Mock()),self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_TRANSPORT_REQUIRED'):
                 driver._call(role='implementer',cid='i1',prompt='inert',workspace=work,output_dir=out,timeout_sec=60,cap='3')
+
+
+    def test_round_baseline_pin_checked_before_attestor(self):
+        for workspace, digest in ((SCOPE['workspace'],'d'*64),(r'C:\NW\other',BASELINE.sha256)):
+            with self.assertRaisesRegex(ValueError,'ARTIFACT_BASELINE_SCOPE'):
+                c.require_live_transport(self.transport,supervisor=self.supervisor,baseline_sha256=digest,workspace=workspace)
+        with self.assertRaisesRegex(ValueError,'LAB_ACTUAL_HOST_ATTESTOR_UNAVAILABLE'):
+            c.require_live_transport(self.transport,supervisor=self.supervisor,baseline_sha256=BASELINE.sha256,workspace=SCOPE['workspace'])
+        self.assertFalse(self.attestor.mock_calls);self.loader.assert_not_called()
 
 
 if __name__=='__main__':unittest.main()

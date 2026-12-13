@@ -51,7 +51,8 @@ class ProtectedOwnerKey:
 class NativeHostAuthority:
     """Strictly ordered, one-use host session; no default attestor or key loader."""
     def __init__(self, supervisor, *, trusted_key=None, protected_key=None, load_grant, attestor, claim_root,
-                 native_job_witness=False, physical_lease=None, protected_db_pin=None, protected_claim_pin=None):
+                 native_job_witness=False, physical_lease=None, protected_db_pin=None, protected_claim_pin=None,
+                 protected_artifact_pins=None):
         raw_mode = type(trusted_key) is bytes and len(trusted_key) >= 32 and protected_key is None
         store_mode = trusted_key is None and type(protected_key) is ProtectedOwnerKey
         require((raw_mode or store_mode) and callable(load_grant) and
@@ -76,6 +77,15 @@ class NativeHostAuthority:
                     Path(protected_claim_pin.directory) == Path(claim_root) and
                     disjoint_claim_root(protected_claim_pin, protected_db_pin.directory, protected_key.root),
                     'LAB_AUTHORITY_PROTECTED_CLAIM_SCOPE')
+        if protected_artifact_pins is not None:
+            from windows_host_artifact_guard import RuntimeArtifactPins
+            require(type(protected_artifact_pins) is RuntimeArtifactPins and protected_claim_pin is not None and
+                    protected_artifact_pins.owner == protected_key.owner_sid,
+                    'LAB_AUTHORITY_PROTECTED_ARTIFACT_SCOPE')
+            protected_artifact_pins.check_protected_roots(protected_key.root, protected_db_pin.directory,
+                                                          protected_claim_pin.directory)
+        self._protected_artifact_pins = protected_artifact_pins
+        self._artifact_cleanup_pending = None
         self._protected_claim_pin = protected_claim_pin
         self._claim_cleanup_pending = None
         self._physical_lease = physical_lease
@@ -114,6 +124,7 @@ class NativeHostAuthority:
         require(self._lock.acquire(blocking=False), 'LAB_AUTHORITY_LEASE_ALREADY_ACTIVE')
         fence = None
         claim_guard = None
+        artifact_guard = None
         fully_completed = False
         try:
             require(not self._native_job_faulted, 'LAB_AUTHORITY_NATIVE_JOB_FAULTED')
@@ -146,6 +157,19 @@ class NativeHostAuthority:
                 if self._protected_key is not None:
                     require(self._verify_grant(plan, reservation, facts, envelope) == signed,
                             'LAB_AUTHORITY_GRANT_DRIFT')
+                if self._protected_artifact_pins is not None:
+                    from windows_host_artifact_guard import retain_runtime_artifacts
+                    from nw_production_composition import protected_pins
+                    protected_pins(self).check_runtime_scope(
+                        workspace=str(workspace), output_dir=str(output_dir), ledger_root=facts.binding.ledger_root,
+                        scratch_dir=facts.binding.scratch_dir, executable_root=str(PureWindowsPath(facts.binding.staged_exe).parent),
+                        profile_roots=tuple(p.config_dir for p in facts.binding.profiles), owner_home=facts.owner_home)
+                    artifact_guard = retain_runtime_artifacts(self._protected_artifact_pins,
+                        role=plan.role, exe_path=facts.binding.staged_exe, exe_size=plan.exe_bytes,
+                        exe_sha256=plan.exe_sha256,
+                        profiles=tuple((p.role,p.sid,p.config_dir) for p in facts.binding.profiles),
+                        workspace=str(workspace), output_dir=str(output_dir), ledger_root=facts.binding.ledger_root,
+                        scratch_dir=facts.binding.scratch_dir, owner_home=facts.owner_home)
                 if self._protected_claim_pin is not None:
                     from windows_claim_guard import retain_claim_guard, disjoint_claim_root
                     require(disjoint_claim_root(self._protected_claim_pin, str(workspace), str(output_dir),
@@ -169,13 +193,14 @@ class NativeHostAuthority:
                         fence = BrokerPhysicalFence(pin=pin, scope=scope, guard_pin=self._protected_db_pin)
                 claim_args = dict(call_id=plan.call_id, launch_sha256=plan.digest(),
                                   owner_grant_sha256=signed['owner_grant_sha256'], host_epoch=facts.host_epoch)
+                if artifact_guard is not None: artifact_guard.verify()
                 if claim_guard is not None: claim_guard.verify()
                 claim_launch(self.claim_root, **claim_args)
                 if claim_guard is not None: claim_guard.retain_claim(**claim_args)
                 self._active = dict(lease=lease, plan=plan, reservation=reservation, facts=facts,
                                     envelope=envelope, workspace=workspace, output_dir=output_dir,
                                     index=0, suspended_verified=False, job_witness=None, job_drain=None,
-                                    physical_fence=fence, claim_guard=claim_guard)
+                                    physical_fence=fence, claim_guard=claim_guard, artifact_guard=artifact_guard)
                 try:
                     yield lease
                     require(self._active['index'] == len(PHASES), 'LAB_AUTHORITY_PHASES_INCOMPLETE')
@@ -188,6 +213,17 @@ class NativeHostAuthority:
                 fully_completed = True
             # Only a normal exit of ALL phases, witness close and host teardown
             # reaches completion. Any uncertain error leaves a durable block.
+            if artifact_guard is not None:
+                require(fully_completed, 'LAB_AUTHORITY_ARTIFACT_COMPLETION_UNPROVEN')
+                artifact_guard.verify()
+                try:
+                    artifact_guard.close()
+                except BaseException:
+                    self._native_job_faulted = True
+                    self._artifact_cleanup_pending = artifact_guard
+                    artifact_guard = None
+                    raise
+                artifact_guard = None
             if claim_guard is not None:
                 require(fully_completed, 'LAB_AUTHORITY_CLAIM_COMPLETION_UNPROVEN')
                 claim_guard.verify()
@@ -222,7 +258,15 @@ class NativeHostAuthority:
                             self._claim_cleanup_pending = claim_guard
                             raise
                 finally:
-                    self._active = None; self._lock.release()
+                    try:
+                        if artifact_guard is not None:
+                            try: artifact_guard.close()
+                            except BaseException:
+                                self._native_job_faulted = True
+                                self._artifact_cleanup_pending = artifact_guard
+                                raise
+                    finally:
+                        self._active = None; self._lock.release()
 
     def _finish_native_job(self, active):
         """An uncertain creation/drain poisons this authority instance.
@@ -277,6 +321,8 @@ class NativeHostAuthority:
         fence = a.get('physical_fence')
         if fence is not None and phase != 'after_exit':
             fence.verify(bound=phase == 'before_resume')
+        artifact_guard = a.get('artifact_guard')
+        if artifact_guard is not None: artifact_guard.verify()
         claim_guard = a.get('claim_guard')
         if claim_guard is not None: claim_guard.verify()
         a['index'] += 1
@@ -304,6 +350,8 @@ class NativeHostAuthority:
                 fence.bind_root(a['job_witness'].observe_before_resume())
         self.attestor.verify_suspended_process(a['facts'], plan=plan, pid=pid,
                                                process_handle=process_handle, job_handle=job_handle)
+        artifact_guard = a.get('artifact_guard')
+        if artifact_guard is not None: artifact_guard.verify()
         claim_guard = a.get('claim_guard')
         if claim_guard is not None: claim_guard.verify()
         a['suspended_verified'] = True

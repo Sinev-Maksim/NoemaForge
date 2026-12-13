@@ -25,17 +25,20 @@ class ProductionPins:
     physical_lease: object
     database: object
     claims: object
+    artifacts: object
 
     def __post_init__(self):
         from nw_native_cli_authority import ProtectedOwnerKey
         from nw_native_physical_fence import PhysicalLeasePin
         from windows_canonical_db_guard import DbPin, DB, directory_path, owner_sid
         from windows_claim_guard import ClaimPin
+        from windows_host_artifact_guard import RuntimeArtifactPins
         require(type(self.owner_key) is ProtectedOwnerKey and
                 type(self.physical_lease) is PhysicalLeasePin and
-                type(self.database) is DbPin and type(self.claims) is ClaimPin,
+                type(self.database) is DbPin and type(self.claims) is ClaimPin and
+                type(self.artifacts) is RuntimeArtifactPins,
                 'LAB_PRODUCTION_PROTECTED_PINS_REQUIRED')
-        require(owner_sid(self.owner_key.owner_sid) == self.database.owner == self.claims.owner,
+        require(owner_sid(self.owner_key.owner_sid) == self.database.owner == self.claims.owner == self.artifacts.owner,
                 'LAB_PRODUCTION_OWNER_SCOPE')
         require(PureWindowsPath(self.physical_lease.database) == directory_path(self.database.directory)/DB,
                 'LAB_PRODUCTION_DB_SCOPE')
@@ -46,6 +49,7 @@ class ProductionPins:
         roots = self.roots()
         require(all(_separate(a, b) for a,b in combinations(roots,2)),
                 'LAB_PRODUCTION_PROTECTED_ROOT_OVERLAP')
+        self.artifacts.check_protected_roots(*(str(p) for p in roots))
 
     def roots(self):
         from windows_canonical_db_guard import directory_path
@@ -82,30 +86,34 @@ def protected_pins(authority, *, supervisor=None):
     require(not authority._native_job_faulted and
             authority._job_cleanup_pending is None and
             authority._db_cleanup_pending is None and
-            authority._claim_cleanup_pending is None,'LAB_PRODUCTION_AUTHORITY_FAULTED')
+            authority._claim_cleanup_pending is None and
+            authority._artifact_cleanup_pending is None,'LAB_PRODUCTION_AUTHORITY_FAULTED')
     pins=ProductionPins(authority._protected_key,authority._physical_lease,
-                        authority._protected_db_pin,authority._protected_claim_pin)
+                        authority._protected_db_pin,authority._protected_claim_pin,authority._protected_artifact_pins)
     require(PureWindowsPath(authority.claim_root)==PureWindowsPath(pins.claims.directory),
             'LAB_PRODUCTION_CLAIM_SCOPE')
     return pins
 
 
-def require_live_authority(authority, *, supervisor=None):
-    protected_pins(authority,supervisor=supervisor)
+def require_live_authority(authority, *, supervisor=None, baseline_sha256=None, workspace=None):
+    pins=protected_pins(authority,supervisor=supervisor)
+    if baseline_sha256 is not None or workspace is not None:
+        pins.artifacts.check_baseline(workspace=workspace,baseline_sha256=baseline_sha256)
     # Deliberately no accepted OsAttestor implementation yet. Do NOT convert
     # this into a boolean, a protocol/type-shape check or report/hash acceptance.
     # A future reviewed concrete attestor must establish real current OS facts.
     raise ValueError('LAB_ACTUAL_HOST_ATTESTOR_UNAVAILABLE')
 
 
-def require_live_composition(authority, engine, *, supervisor):
+def require_live_composition(authority, engine, *, supervisor, baseline_sha256=None, workspace=None):
     from nw_windows_cli_engine import WindowsContainedEngine
     require(type(engine) is WindowsContainedEngine,'LAB_PRODUCTION_ENGINE_REQUIRED')
-    require_live_authority(authority,supervisor=supervisor)
+    require_live_authority(authority,supervisor=supervisor,baseline_sha256=baseline_sha256,workspace=workspace)
 
 
-def require_live_transport(transport, *, supervisor):
+def require_live_transport(transport, *, supervisor, baseline_sha256=None, workspace=None):
     from nw_native_cli_transport import NativeTransport
     require(type(transport) is NativeTransport,'LAB_PRODUCTION_TRANSPORT_REQUIRED')
     require(transport.s is supervisor,'LAB_PRODUCTION_SUPERVISOR_DRIFT')
-    require_live_composition(transport.authority,transport.engine,supervisor=supervisor)
+    require_live_composition(transport.authority,transport.engine,supervisor=supervisor,
+                             baseline_sha256=baseline_sha256,workspace=workspace)
