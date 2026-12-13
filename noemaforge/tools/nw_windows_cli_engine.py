@@ -92,6 +92,8 @@ class WindowsContainedEngine:
         from nw_continuous_supervisor import POLICY
         require(POLICY['provider_execution_enabled'] is True and POLICY['trusted_native_adapter_attested'] is True and
                 POLICY['native_nf_model_calls_authorized'] == 0, 'PROVIDER_DISPATCH_POLICY_DISABLED')
+        from nw_production_composition import require_live_authority
+        require_live_authority(authority)
         require(os.name == 'nt', 'NATIVE_WINDOWS_REQUIRED')
         authority.check(lease, plan=plan, phase='before_prepare')
         binding = authority.windows_binding(lease, plan=plan, cwd=cwd, output_dir=stdout.parent)
@@ -105,6 +107,8 @@ def _run_prepared(plan, lease, authority, binding, profile, cwd, stdout, stderr)
     from nw_continuous_supervisor import POLICY
     require(POLICY['provider_execution_enabled'] is True and POLICY['trusted_native_adapter_attested'] is True and
             POLICY['native_nf_model_calls_authorized'] == 0, 'PROVIDER_DISPATCH_POLICY_DISABLED')
+    from nw_production_composition import require_live_authority
+    require_live_authority(authority)
     return _run_contained(plan, lease, authority, binding, profile, cwd, stdout, stderr)
 
 
@@ -116,6 +120,8 @@ def _run_contained(plan, lease, authority, binding, profile, cwd, stdout, stderr
         from nw_continuous_supervisor import POLICY
         require(POLICY['provider_execution_enabled'] is True and POLICY['trusted_native_adapter_attested'] is True and
                 POLICY['native_nf_model_calls_authorized'] == 0, 'PROVIDER_DISPATCH_POLICY_DISABLED')
+        from nw_production_composition import require_live_authority
+        require_live_authority(authority)
     else:
         require(lease is None and authority is None, 'LAB_FIXTURE_AUTHORITY_FORBIDDEN')
         from nw_windows_engine_qualification import validate_fixture

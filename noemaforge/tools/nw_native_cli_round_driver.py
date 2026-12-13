@@ -139,6 +139,8 @@ class NativeCliRoundDriver:
         stdout = output_dir / (cid + '.stdout.jsonl')
         stderr = output_dir / (cid + '.stderr.log')
         require(not os.path.lexists(stdout) and not os.path.lexists(stderr), 'LAB_OUTPUT_REPLAY')
+        from nw_production_composition import require_live_transport
+        require_live_transport(self.transport,supervisor=self.s)
         result = self.transport.call(role=role, call_id=cid, prompt=prompt, cwd=workspace,
                                      stdout=stdout, stderr=stderr, timeout_sec=timeout_sec,
                                      claude_estimate_cap_usd=cap)
@@ -182,6 +184,9 @@ class NativeCliRoundDriver:
             require(policy['provider_execution_enabled'] is True and
                     policy['trusted_native_adapter_attested'] is True and
                     policy['native_nf_model_calls_authorized'] == 0, 'PROVIDER_DISPATCH_POLICY_DISABLED')
+            # Refuse an incomplete host composition before preview or durable reservation.
+            from nw_production_composition import require_live_transport
+            require_live_transport(self.transport,supervisor=self.s)
             require(task_id in state['tasks'], 'LAB_UNKNOWN_TASK')
             task = state['tasks'][task_id]
             require(len(task['ipc_bindings']) == len(task['ipc_handoffs']) == 1, 'LAB_HANDOFF_REQUIRED')
@@ -201,6 +206,7 @@ class NativeCliRoundDriver:
                 self._permit(task_id=task_id, grant_id=grant_id, workspace=workspace, role=role)
             before = self.scope.snapshot(workspace, base_test_sha)
             self.scope.baseline(before, task)
+            require_live_transport(self.transport,supervisor=self.s)
             self.s._append_lab_event_locked('LAB_RESERVE', reserve_impl)
             impl, impl_data = self._call(role='implementer', cid=call_ids[0], prompt=prompt, workspace=workspace,
                                          output_dir=output_dir, timeout_sec=timeout_sec, cap=implementer_cap)
@@ -210,6 +216,7 @@ class NativeCliRoundDriver:
             self.s._append_lab_event_locked('LAB_RECEIPT', impl_evidence.accounting_payload)
             self._permit(task_id=task_id, grant_id=grant_id, workspace=workspace, role='reviewer')
             require(self.scope.snapshot(workspace, base_test_sha) == candidate, 'LAB_CANDIDATE_DRIFT_BEFORE_REVIEW')
+            require_live_transport(self.transport,supervisor=self.s)
             self.s._append_lab_event_locked('LAB_RESERVE', self._reserve(grant_id=grant_id, cid=call_ids[1], role='reviewer', cap=None))
             rev, rev_data = self._call(role='reviewer', cid=call_ids[1], prompt=_review_prompt(candidate.source_sha256, base_test_sha),
                                        workspace=workspace, output_dir=output_dir, timeout_sec=timeout_sec, cap=None)

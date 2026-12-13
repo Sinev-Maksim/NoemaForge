@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from nw_native_cli_accounting import LabAccounting, MODE, PINS
 from nw_native_cli_round_driver import NativeCliRoundDriver, ScopeSnapshot, TransportResult, SOURCE
@@ -80,6 +81,9 @@ class RoundDriverTests(unittest.TestCase):
         self.work=root/'workspace'; self.work.mkdir(); self.out=root/'output'; self.out.mkdir(); led=root/'ledger'; led.mkdir()
         self.s=SupervisorFixture(led); self.scope=ScopeFixture(); self.t=TransportFixture(self.s,self.scope)
         self.d=NativeCliRoundDriver(self.s,self.t,permits=PermitFixture(),scope=self.scope)
+        # Only the synthetic fixture bypasses the production admission check.
+        gate=patch('nw_production_composition.require_live_transport',return_value=None)
+        self.gate=gate.start();self.addCleanup(gate.stop)
     def run_round(self): return self.d.one_round(task_id='ipc',grant_id='g1',workspace=self.work,base_test_sha=BASE,prompt='synthetic task',output_dir=self.out,call_ids=('i1','r1'),implementer_cap='3')
     def test_round(self):
         r=self.run_round(); self.assertEqual(self.t.calls,['implementer','reviewer']); self.assertEqual(self.s.events,['LAB_RESERVE','LAB_RECEIPT','LAB_RESERVE','LAB_RECEIPT','LAB_ROUND'])
@@ -93,6 +97,16 @@ class RoundDriverTests(unittest.TestCase):
         self.d=NativeCliRoundDriver(self.s,self.t,scope=self.scope)
         with self.assertRaisesRegex(ValueError,'NATIVE_CLI_HOST_AND_OWNER_PERMIT_REQUIRED'): self.run_round()
         self.assertFalse(self.t.calls); self.assertFalse(self.s.events)
+    def test_admission_rechecked_before_implementer_reservation(self):
+        self.gate.side_effect=[None,ValueError('COMPOSITION_DRIFT')]
+        with self.assertRaisesRegex(ValueError,'COMPOSITION_DRIFT'):self.run_round()
+        self.assertEqual(self.s.events,[]);self.assertEqual(self.t.calls,[])
+    def test_admission_rechecked_before_reviewer_reservation(self):
+        self.gate.side_effect=[None,None,None,ValueError('COMPOSITION_DRIFT')]
+        with self.assertRaisesRegex(ValueError,'COMPOSITION_DRIFT'):self.run_round()
+        self.assertEqual(self.s.events,['LAB_RESERVE','LAB_RECEIPT']);self.assertEqual(self.t.calls,['implementer'])
+        self.assertIsNone(self.s.a.grants['g1']['pending_reviewer_call_id'])
+        self.assertNotIn('r1',self.s.a.calls)
     def test_failed_implementer_no_review(self):
         self.t.failure='exit'
         with self.assertRaisesRegex(ValueError,'LAB_CALL_OUTCOME_UNKNOWN_NO_RETRY'): self.run_round()

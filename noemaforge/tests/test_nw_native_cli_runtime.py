@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from dataclasses import replace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from nw_native_cli_accounting import PINS
@@ -108,7 +109,10 @@ class TransportTests(unittest.TestCase):
         self.state={'policy':{'provider_execution_enabled':False,'trusted_native_adapter_attested':False,'native_nf_model_calls_authorized':0},'lab_accounting':{'calls':{'c1':self.res},'grants':{'g':self.g}}}
         self.s=type('S',(),{'state':lambda _:self.state})();self.models={'implementer':'sonnet','reviewer':'gpt-6.2-astra'};self.events=[]
     def call(self,t):return t.call(role='implementer',call_id='c1',prompt='synthetic',cwd=self.work,stdout=self.out/'stdout',stderr=self.out/'stderr',timeout_sec=60,claude_estimate_cap_usd='3')
-    def enable_fixture(self):self.state['policy'].update(provider_execution_enabled=True,trusted_native_adapter_attested=True)
+    def enable_fixture(self):
+        self.state['policy'].update(provider_execution_enabled=True,trusted_native_adapter_attested=True)
+        gate=patch('nw_production_composition.require_live_transport',return_value=None)
+        gate.start();self.addCleanup(gate.stop)
     def test_policy_blocks_before_host(self):
         with self.assertRaisesRegex(ValueError,'PROVIDER_DISPATCH_POLICY_DISABLED'):self.call(NativeTransport(self.s,models=self.models,authority=object(),engine=object()))
     def test_missing_engine(self):

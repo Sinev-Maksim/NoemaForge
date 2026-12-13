@@ -58,6 +58,9 @@ class NativeTransport:
                 policy['trusted_native_adapter_attested'] is True and
                 policy['native_nf_model_calls_authorized'] == 0, 'PROVIDER_DISPATCH_POLICY_DISABLED')
         require(self.authority is not None and self.engine is not None, 'LAB_VERIFIED_HOST_ENGINE_REQUIRED')
+        # Policy flags alone cannot turn synthetic protocol objects into a live host.
+        from nw_production_composition import require_live_transport
+        require_live_transport(self,supervisor=self.s)
         lab = state['lab_accounting']
         require(role in self.models and call_id in lab['calls'], 'LAB_TRANSPORT_RESERVATION_REQUIRED')
         reservation = lab['calls'][call_id]
