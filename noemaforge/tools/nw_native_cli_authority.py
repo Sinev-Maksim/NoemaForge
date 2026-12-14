@@ -52,7 +52,7 @@ class NativeHostAuthority:
     """Strictly ordered, one-use host session; no default attestor or key loader."""
     def __init__(self, supervisor, *, trusted_key=None, protected_key=None, load_grant, attestor, claim_root,
                  native_job_witness=False, physical_lease=None, protected_db_pin=None, protected_claim_pin=None,
-                 protected_artifact_pins=None):
+                 protected_artifact_pins=None, witnessed_writers=None):
         raw_mode = type(trusted_key) is bytes and len(trusted_key) >= 32 and protected_key is None
         store_mode = trusted_key is None and type(protected_key) is ProtectedOwnerKey
         require((raw_mode or store_mode) and callable(load_grant) and
@@ -84,6 +84,16 @@ class NativeHostAuthority:
                     'LAB_AUTHORITY_PROTECTED_ARTIFACT_SCOPE')
             protected_artifact_pins.check_protected_roots(protected_key.root, protected_db_pin.directory,
                                                           protected_claim_pin.directory)
+        from nw_witnessed_writers import WitnessedWriters, _LedgerView
+        if witnessed_writers is not None:
+            require(type(witnessed_writers) is WitnessedWriters and protected_artifact_pins is not None,
+                    'LAB_AUTHORITY_WITNESSED_WRITERS_SCOPE')
+            witnessed_writers.require_bound(supervisor=supervisor,database=physical_lease.database,
+                                             claim_root=claim_root)
+        else:
+            require(type(getattr(supervisor,'ledger',None)) is not _LedgerView,
+                    'LAB_AUTHORITY_WITNESSED_WRITERS_REQUIRED')
+        self._witnessed_writers = witnessed_writers
         self._protected_artifact_pins = protected_artifact_pins
         self._artifact_cleanup_pending = None
         self._protected_claim_pin = protected_claim_pin
@@ -101,6 +111,17 @@ class NativeHostAuthority:
         self._native_job_witness = native_job_witness
         self._native_job_faulted = False
         self._job_cleanup_pending = None
+
+    def _check_writers_binding(self):
+        from nw_witnessed_writers import _LedgerView
+        writers = self._witnessed_writers
+        if writers is None:
+            require(type(getattr(self.s,'ledger',None)) is not _LedgerView,
+                    'LAB_AUTHORITY_WITNESSED_WRITERS_REQUIRED')
+        else:
+            writers.require_bound(supervisor=self.s,database=self._physical_lease.database,
+                                  claim_root=self.claim_root)
+            writers.require_lease()
 
     def _verify_grant(self, plan, reservation, facts, envelope):
         pin = self._protected_key
@@ -121,6 +142,7 @@ class NativeHostAuthority:
 
     @contextmanager
     def acquire(self, *, plan, reservation, grant, workspace, output_dir):
+        self._check_writers_binding()
         require(self._lock.acquire(blocking=False), 'LAB_AUTHORITY_LEASE_ALREADY_ACTIVE')
         fence = None
         claim_guard = None
@@ -147,6 +169,8 @@ class NativeHostAuthority:
                 require(type(facts.binding) is PreparedWindowsBinding and
                         facts.binding.acl_policy_sha256 == envelope['payload']['acl_policy_sha256'] and
                         facts.binding.egress_policy_sha256 == envelope['payload']['egress_policy_sha256'], 'LAB_AUTHORITY_POLICY_DRIFT')
+                if self._witnessed_writers is not None:
+                    self._witnessed_writers.require_bound(ledger_root=facts.binding.ledger_root)
                 profile = next(p for p in facts.binding.profiles if p.role == plan.role)
                 lease = HostLaunchLease(plan.role, plan.call_id, plan.digest(), signed['owner_grant_sha256'],
                                         facts.host_epoch, profile.sid, object())
@@ -190,13 +214,26 @@ class NativeHostAuthority:
                         # Explicit legacy/diagnostic configuration, not a live attestation.
                         fence = BrokerPhysicalFence(pin=pin, scope=scope)
                     else:
-                        fence = BrokerPhysicalFence(pin=pin, scope=scope, guard_pin=self._protected_db_pin)
+                        if self._witnessed_writers is not None:
+                            fence = BrokerPhysicalFence(pin=pin, scope=scope, guard_pin=self._protected_db_pin,
+                                                        transition_client=self._witnessed_writers._client)
+                        else:
+                            fence = BrokerPhysicalFence(pin=pin, scope=scope, guard_pin=self._protected_db_pin)
                 claim_args = dict(call_id=plan.call_id, launch_sha256=plan.digest(),
                                   owner_grant_sha256=signed['owner_grant_sha256'], host_epoch=facts.host_epoch)
                 if artifact_guard is not None: artifact_guard.verify()
                 if claim_guard is not None: claim_guard.verify()
-                claim_launch(self.claim_root, **claim_args)
-                if claim_guard is not None: claim_guard.retain_claim(**claim_args)
+                if self._witnessed_writers is not None:
+                    def checkpoint():
+                        fence._check_path()
+                        claim_guard.verify()
+                        artifact_guard.verify()
+                    self._witnessed_writers.claim(ticket=fence._ticket,
+                        owner_grant_sha256=signed['owner_grant_sha256'], checkpoint=checkpoint,
+                        retain=claim_guard.retain_claim)
+                else:
+                    claim_launch(self.claim_root, **claim_args)
+                    if claim_guard is not None: claim_guard.retain_claim(**claim_args)
                 self._active = dict(lease=lease, plan=plan, reservation=reservation, facts=facts,
                                     envelope=envelope, workspace=workspace, output_dir=output_dir,
                                     index=0, suspended_verified=False, job_witness=None, job_drain=None,
@@ -239,6 +276,7 @@ class NativeHostAuthority:
                 claim_guard = None
             if fence is not None:
                 require(fully_completed, 'LAB_AUTHORITY_PHYSICAL_COMPLETION_UNPROVEN')
+                self._check_writers_binding()
                 fence.complete(self._active['job_drain'])
         finally:
             try:
@@ -297,6 +335,7 @@ class NativeHostAuthority:
                 raise
 
     def _session(self, lease, plan):
+        self._check_writers_binding()
         a = self._active
         require(a is not None and a['lease'] is lease and a['plan'] == plan, 'LAB_AUTHORITY_LEASE_INVALID')
         return a

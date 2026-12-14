@@ -203,3 +203,45 @@ proof of exclusion of other processes. The final collector/endpoint design
 must establish completeness and trusted semantic authorization before COMMIT,
 and qualification must cover independent broker/witness principals and all
 writer paths. Production gate still denies the missing actual host attestor.
+
+### Explicit witnessed Supervisor and claim writer composition
+
+`WitnessedWriters` attaches to an existing, exact `Supervisor`/`Ledger` with a
+clean witnessed state while the caller holds the original supervisor lease.
+It requires an existing ledger, claim directory and canonical WAL database;
+it does not create, provision, recover or migrate these stores. Its ledger
+facade preserves the existing `read`, `append` and `lease` interface. All
+Supervisor/round/IPC callers using that attached facade share its transition
+client. The outer supervisor lease is required for writes, belongs to its
+current thread, and cannot be reentered. Uncertain or suppressed lease
+teardown faults the client. The transition barrier remains inside this lease.
+
+The facade compares the actual ledger and claim inventory with the observed
+state. Before PREPARE it checks the exact prospective event via the existing
+Supervisor semantic replay. After the original `Ledger.append` it verifies
+the actual returned record, one-event append delta and semantic replay again,
+with database and claim history unchanged. LAB policy flags remain unchanged.
+The facade does not replace caller-side authorization: replay is not proof
+of owner consent, real process execution or receipt authenticity.
+
+Claim creation checks the existing UNKNOWN_RESERVED accounting record, task,
+role, recorded grant digest and exact OPEN marker and audit matching the
+in-memory physical ticket. It calls the original exclusive `claim_launch`,
+retains the exact claim via the host guard, verifies the single addition and
+unchanged other state, and rechecks DB/claim/artifact guards before witness
+COMMIT. No deletion, automatic retry or rollback of a written claim occurs.
+`NativeHostAuthority` accepts this explicit writer composition only with its
+existing protected key, native Job witness, physical DB, claim and artifact
+pins. It requires the same Supervisor, canonical DB and claim root, checks
+ledger root against the host binding, and passes the same transition client
+to the strict physical bridge. It rejects mixed attached/legacy ledger modes
+at construction and during the session, including before fence completion.
+
+These are local candidate interfaces, not an installed independent endpoint.
+The injected collector/barrier and caller-held lease at attachment remain
+trusted prerequisites; comparing actual file bytes does not itself retain
+all ledger/claim handles or prove OS writer exclusion. Legacy/direct writers
+and the default pipeline runtime paths have not been disabled or migrated.
+A raw write can still happen before a subsequent witnessed check detects
+drift. The production composition continues to refuse actual host admission;
+no grant issuance, live provider authorization or Windows setup is implied.

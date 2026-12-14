@@ -284,9 +284,12 @@ class WitnessedTransitions:
     def verify_current(self,conn):
         return self._locked(lambda:self._check(conn)[1])
 
-    def _mutate(self, conn, *, operation_id, action, validate, preflight=None, postcheck=None):
+    def _mutate(self, conn, *, operation_id, action, validate, preflight=None, postcheck=None,
+                preflight_observation=None):
         def operation():
             before,head=self._check(conn)
+            if preflight_observation is not None:
+                preflight_observation(before)
             if preflight is not None:
                 try:preflight()
                 except atomic.LeaseError as exc:
