@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noemaforge.dev/contracts/nec_action_event.schema.json",
+  "title": "NoemaForge NEC Action Event (candidate v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "event_id",
+    "action_id",
+    "attempt_id",
+    "tool_id",
+    "tool_version",
+    "attempt_no",
+    "context",
+    "source",
+    "time",
+    "phase",
+    "action_kind",
+    "metrics"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "noemaforge.nec/v1"
+    },
+    "kind": {
+      "const": "NECActionEvent"
+    },
+    "event_id": {
+      "$ref": "#/$defs/id"
+    },
+    "action_id": {
+      "$ref": "#/$defs/id"
+    },
+    "attempt_id": {
+      "$ref": "#/$defs/id"
+    },
+    "tool_id": {
+      "$ref": "#/$defs/id"
+    },
+    "tool_version": {
+      "$ref": "#/$defs/id"
+    },
+    "attempt_no": {
+      "$ref": "#/$defs/positive"
+    },
+    "retry_of": {
+      "$ref": "#/$defs/id"
+    },
+    "parent_action_id": {
+      "$ref": "#/$defs/id"
+    },
+    "context": {
+      "$ref": "#/$defs/context"
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "time": {
+      "$ref": "#/$defs/utc"
+    },
+    "phase": {
+      "enum": [
+        "requested",
+        "approved",
+        "denied",
+        "started",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "unknown"
+      ]
+    },
+    "action_kind": {
+      "enum": [
+        "tool",
+        "model",
+        "control"
+      ]
+    },
+    "model": {
+      "$ref": "#/$defs/model"
+    },
+    "metrics": {
+      "$ref": "#/$defs/metrics"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "attempt_no": {
+            "const": 1
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "retry_of"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "retry_of"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action_kind": {
+            "const": "model"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "model"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "model"
+          ]
+        },
+        "properties": {
+          "metrics": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "billed_cost_microusd"
+                  ]
+                },
+                {
+                  "required": [
+                    "cached_input_tokens"
+                  ]
+                },
+                {
+                  "required": [
+                    "estimated_cost_microusd"
+                  ]
+                },
+                {
+                  "required": [
+                    "input_tokens"
+                  ]
+                },
+                {
+                  "required": [
+                    "output_tokens"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "enum": [
+              "requested",
+              "approved",
+              "denied",
+              "started"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "metrics": {
+            "maxProperties": 0
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "id": {"type":"string","pattern":"^[a-z0-9][a-z0-9._-]{0,62}:[a-z0-9][a-z0-9._-]{0,95}(?![\\s\\S])"},
+    "sha256": {"type":"string","pattern":"^[0-9a-f]{64}(?![\\s\\S])"},
+    "utc": {"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z(?![\\s\\S])"},
+    "count": {"type":"integer","minimum":0,"maximum":9007199254740991},
+    "positive": {"type":"integer","minimum":1,"maximum":9007199254740991},
+    "context": {"type":"object","additionalProperties":false,"required":["domain_id","task_id","run_id","scope_ref","policy_epoch","visibility"],"properties":{"domain_id":{"$ref":"#/$defs/id"},"task_id":{"$ref":"#/$defs/id"},"run_id":{"$ref":"#/$defs/id"},"scope_ref":{"$ref":"#/$defs/id"},"policy_epoch":{"$ref":"#/$defs/sha256"},"visibility":{"enum":["local","shared"]}}},
+    "source": {"type":"object","additionalProperties":false,"required":["stream_id","record_id","sha256"],"properties":{"stream_id":{"$ref":"#/$defs/id"},"record_id":{"$ref":"#/$defs/id"},"sha256":{"$ref":"#/$defs/sha256"}}},
+    "model": {"type":"object","additionalProperties":false,"required":["provider_id","model_id","model_version"],"properties":{"provider_id":{"$ref":"#/$defs/id"},"model_id":{"$ref":"#/$defs/id"},"model_version":{"$ref":"#/$defs/id"}}},
+    "metrics": {"type":"object","additionalProperties":false,"required":[],"properties":{"wall_ms":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"ms"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"ms"},"source":{"const":null}}}]},"cpu_ms":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"ms"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"ms"},"source":{"const":null}}}]},"gpu_ms":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"ms"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"ms"},"source":{"const":null}}}]},"peak_ram_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"peak_vram_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"input_tokens":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"tokens"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"tokens"},"source":{"const":null}}}]},"cached_input_tokens":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"tokens"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"tokens"},"source":{"const":null}}}]},"output_tokens":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"tokens"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"tokens"},"source":{"const":null}}}]},"read_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"write_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"network_rx_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"network_tx_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"estimated_cost_microusd":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"microUSD"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"microUSD"},"source":{"const":null}}}]},"billed_cost_microusd":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"microUSD"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"microUSD"},"source":{"const":null}}}]}}},
+    "inventory": {"type":"object","additionalProperties":false,"required":["status","expected","reason_codes"],"properties":{"status":{"enum":["reconciled","incomplete"]},"expected":{"type":"array","items":{"$ref":"#/$defs/source"},"maxItems":512,"minItems":0,"uniqueItems":true},"reason_codes":{"type":"array","items":{"$ref":"#/$defs/id"},"maxItems":32,"minItems":0,"uniqueItems":true}}}
+  }
+}

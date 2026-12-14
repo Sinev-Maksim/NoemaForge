@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noemaforge.dev/contracts/nec_evidence_block.schema.json",
+  "title": "NoemaForge NEC Evidence Block (candidate v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "chain_id",
+    "genesis_sha256",
+    "sequence",
+    "previous_sha256",
+    "context",
+    "author_ref",
+    "sealed_at",
+    "payload",
+    "evidence_root_sha256",
+    "block_sha256"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "noemaforge.nec/v1"
+    },
+    "kind": {
+      "const": "NECEvidenceBlock"
+    },
+    "chain_id": {
+      "$ref": "#/$defs/id"
+    },
+    "genesis_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "sequence": {
+      "$ref": "#/$defs/positive"
+    },
+    "previous_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "context": {
+      "$ref": "#/$defs/context"
+    },
+    "author_ref": {
+      "$ref": "#/$defs/id"
+    },
+    "sealed_at": {
+      "$ref": "#/$defs/utc"
+    },
+    "payload": {
+      "$ref": "#/$defs/payload"
+    },
+    "evidence_root_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "block_sha256": {
+      "$ref": "#/$defs/sha256"
+    }
+  },
+  "$defs": {
+    "id": {"type":"string","pattern":"^[a-z0-9][a-z0-9._-]{0,62}:[a-z0-9][a-z0-9._-]{0,95}(?![\\s\\S])"},
+    "sha256": {"type":"string","pattern":"^[0-9a-f]{64}(?![\\s\\S])"},
+    "utc": {"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z(?![\\s\\S])"},
+    "count": {"type":"integer","minimum":0,"maximum":9007199254740991},
+    "positive": {"type":"integer","minimum":1,"maximum":9007199254740991},
+    "context": {"type":"object","additionalProperties":false,"required":["domain_id","task_id","run_id","scope_ref","policy_epoch","visibility"],"properties":{"domain_id":{"$ref":"#/$defs/id"},"task_id":{"$ref":"#/$defs/id"},"run_id":{"$ref":"#/$defs/id"},"scope_ref":{"$ref":"#/$defs/id"},"policy_epoch":{"$ref":"#/$defs/sha256"},"visibility":{"enum":["local","shared"]}}},
+    "model": {"type":"object","additionalProperties":false,"required":["provider_id","model_id","model_version"],"properties":{"provider_id":{"$ref":"#/$defs/id"},"model_id":{"$ref":"#/$defs/id"},"model_version":{"$ref":"#/$defs/id"}}},
+    "coverage": {"type":"object","additionalProperties":false,"required":["status","expected_records","captured_records","missing_records","reason_codes","inventory_sha256"],"properties":{"status":{"enum":["reconciled","incomplete"]},"expected_records":{"$ref":"#/$defs/count"},"captured_records":{"$ref":"#/$defs/count"},"missing_records":{"$ref":"#/$defs/count"},"reason_codes":{"type":"array","items":{"$ref":"#/$defs/id"},"maxItems":32,"minItems":0,"uniqueItems":true},"inventory_sha256":{"$ref":"#/$defs/sha256"}}},
+    "metric_total": {"type":"object","additionalProperties":false,"required":["value","count"],"properties":{"value":{"oneOf":[{"$ref":"#/$defs/count"},{"const":null}]},"count":{"$ref":"#/$defs/count"}}},
+    "tool": {"type":"object","additionalProperties":false,"required":["tool_id","tool_version","action_kind","model","attempts","started","unknown_start","outcomes"],"properties":{"tool_id":{"$ref":"#/$defs/id"},"tool_version":{"$ref":"#/$defs/id"},"action_kind":{"enum":["tool","model","control"]},"model":{"oneOf":[{"$ref":"#/$defs/model"},{"const":null}]},"attempts":{"$ref":"#/$defs/positive"},"started":{"$ref":"#/$defs/count"},"unknown_start":{"$ref":"#/$defs/count"},"outcomes":{"type":"object","additionalProperties":false,"required":["cancelled","denied","failed","succeeded","unknown"],"properties":{"cancelled":{"$ref":"#/$defs/count"},"denied":{"$ref":"#/$defs/count"},"failed":{"$ref":"#/$defs/count"},"succeeded":{"$ref":"#/$defs/count"},"unknown":{"$ref":"#/$defs/count"}}}}},
+    "accounting": {"type":"object","additionalProperties":false,"required":["coverage","captured_events","logical_actions","attempts","retries","phase_counts","unknown_start_attempts","tool_inventory","metrics"],"properties":{"coverage":{"$ref":"#/$defs/coverage"},"captured_events":{"$ref":"#/$defs/count"},"logical_actions":{"$ref":"#/$defs/count"},"attempts":{"$ref":"#/$defs/count"},"retries":{"$ref":"#/$defs/count"},"phase_counts":{"type":"object","additionalProperties":false,"required":["requested","approved","denied","started","succeeded","failed","cancelled","unknown"],"properties":{"requested":{"$ref":"#/$defs/count"},"approved":{"$ref":"#/$defs/count"},"denied":{"$ref":"#/$defs/count"},"started":{"$ref":"#/$defs/count"},"succeeded":{"$ref":"#/$defs/count"},"failed":{"$ref":"#/$defs/count"},"cancelled":{"$ref":"#/$defs/count"},"unknown":{"$ref":"#/$defs/count"}}},"unknown_start_attempts":{"$ref":"#/$defs/count"},"tool_inventory":{"type":"array","items":{"$ref":"#/$defs/tool"},"maxItems":512,"minItems":0},"metrics":{"type":"object","additionalProperties":false,"required":["wall_ms","cpu_ms","gpu_ms","peak_ram_bytes","peak_vram_bytes","input_tokens","cached_input_tokens","output_tokens","read_bytes","write_bytes","network_rx_bytes","network_tx_bytes","estimated_cost_microusd","billed_cost_microusd"],"properties":{"wall_ms":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"ms"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"cpu_ms":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"ms"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"gpu_ms":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"ms"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"peak_ram_bytes":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"bytes"},"aggregation":{"const":"max"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"peak_vram_bytes":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"bytes"},"aggregation":{"const":"max"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"input_tokens":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"tokens"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"cached_input_tokens":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"tokens"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"output_tokens":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"tokens"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"read_bytes":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"bytes"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"write_bytes":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"bytes"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"network_rx_bytes":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"bytes"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"network_tx_bytes":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"bytes"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"estimated_cost_microusd":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"microUSD"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}},"billed_cost_microusd":{"type":"object","additionalProperties":false,"required":["unit","aggregation","eligible_attempts","unknown_attempts","observed","estimated","inventory_status"],"properties":{"unit":{"const":"microUSD"},"aggregation":{"const":"sum"},"eligible_attempts":{"$ref":"#/$defs/count"},"unknown_attempts":{"$ref":"#/$defs/count"},"observed":{"$ref":"#/$defs/metric_total"},"estimated":{"$ref":"#/$defs/metric_total"},"inventory_status":{"enum":["reconciled","incomplete"]}}}}}}},
+    "headers": {"type":"object","additionalProperties":false,"required":["domain_title","task_title","domain_revision","task_revision","domain_header_sha256","task_header_sha256"],"properties":{"domain_title":{"type":"string","minLength":1,"maxLength":256,"pattern":"\\S"},"task_title":{"type":"string","minLength":1,"maxLength":256,"pattern":"\\S"},"domain_revision":{"$ref":"#/$defs/positive"},"task_revision":{"$ref":"#/$defs/positive"},"domain_header_sha256":{"$ref":"#/$defs/sha256"},"task_header_sha256":{"$ref":"#/$defs/sha256"}}},
+    "context_item": {"type":"object","additionalProperties":false,"required":["item_id","kind","state","text","evidence"],"properties":{"item_id":{"$ref":"#/$defs/id"},"kind":{"enum":["fact","hypothesis","decision","outcome","correction"]},"state":{"enum":["observed","claimed","inferred","contradicted","superseded","unknown"]},"text":{"type":"string","minLength":1,"maxLength":2048,"pattern":"\\S"},"evidence":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","sha256"],"properties":{"kind":{"enum":["event","header","artifact","prior-block"]},"sha256":{"$ref":"#/$defs/sha256"}}},"maxItems":32,"minItems":0,"uniqueItems":true}}},
+    "integrity_link": {"type":"object","additionalProperties":false,"required":["witness_id","scope_ref","first_generation","last_generation","committed_root_sha256","head_sha256"],"properties":{"witness_id":{"$ref":"#/$defs/id"},"scope_ref":{"$ref":"#/$defs/id"},"first_generation":{"$ref":"#/$defs/positive"},"last_generation":{"$ref":"#/$defs/positive"},"committed_root_sha256":{"$ref":"#/$defs/sha256"},"head_sha256":{"$ref":"#/$defs/sha256"}}},
+    "integrity": {"type":"object","additionalProperties":false,"required":["status","links"],"properties":{"status":{"enum":["references_only","diagnostic_unlinked"]},"links":{"type":"array","items":{"$ref":"#/$defs/integrity_link"},"maxItems":128,"minItems":0,"uniqueItems":true}},"allOf":[{"if":{"properties":{"status":{"const":"diagnostic_unlinked"}}},"then":{"properties":{"links":{"maxItems":0}}},"else":{"properties":{"links":{"minItems":1}}}}]},
+    "payload": {"type":"object","additionalProperties":false,"required":["headers","events","accounting","context_delta","integrity"],"properties":{"headers":{"$ref":"#/$defs/headers"},"events":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["event_id","event_sha256"],"properties":{"event_id":{"$ref":"#/$defs/id"},"event_sha256":{"$ref":"#/$defs/sha256"}}},"maxItems":512,"minItems":0,"uniqueItems":true},"accounting":{"$ref":"#/$defs/accounting"},"context_delta":{"type":"object","additionalProperties":false,"required":["items","artifact_sha256"],"properties":{"items":{"type":"array","items":{"$ref":"#/$defs/context_item"},"maxItems":128,"minItems":0,"uniqueItems":true},"artifact_sha256":{"type":"array","items":{"$ref":"#/$defs/sha256"},"maxItems":256,"minItems":0,"uniqueItems":true}}},"integrity":{"$ref":"#/$defs/integrity"}}}
+  }
+}
