@@ -330,6 +330,14 @@ jobs:
           "CODEX_WORKTREE=$worktree" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           Write-Host "Prepared source at $worktree"
 
+      - name: Resolve Windows validation Python
+        if: steps.gate.outputs.paused != 'true'
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & (Join-Path $env:CODEX_WORKTREE 'ci/resolve_windows_python.ps1') -EmitGitHubEnv
+
       - name: Windows collect-only guard for ToolProxy imports
         if: steps.gate.outputs.paused != 'true'
         shell: pwsh
@@ -337,13 +345,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Set-Location -LiteralPath $env:CODEX_WORKTREE
-          python -c "import pytest" 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            Write-Error "pytest is not available in the Codex runner Python environment; install project test dependencies before running autonomous-pipeline.yml."
-            exit 1
-          }
           $env:PYTHONPATH = "$env:CODEX_WORKTREE\noemaforge\src;$env:CODEX_WORKTREE\noemaforge\tests"
-          python -m pytest --collect-only -q `
+          & $env:NF_CI_PYTHON_RESOLVED -m pytest --collect-only -q `
             noemaforge/tests/test_toolproxy_voice_chat.py `
             noemaforge/tests/test_toolproxy_roundtrip_and_local_workflows.py `
             noemaforge/tests/test_discord_bridge.py
@@ -401,7 +404,7 @@ jobs:
           # cap it. Logic lives in ci/filter_review_diff.py (regression-locked by
           # noemaforge/tests/test_review_diff_filter.py) so future evidence path
           # variants never silently enter the model prompt.
-          $summary = & python (Join-Path $env:CODEX_WORKTREE 'ci/filter_review_diff.py') $diffPath
+          $summary = & $env:NF_CI_PYTHON_RESOLVED (Join-Path $env:CODEX_WORKTREE 'ci/filter_review_diff.py') $diffPath
           Write-Host $summary
           if ("$summary" -match 'evidence_only=1') {
             "CODEX_DIFF_EMPTY=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
@@ -413,7 +416,7 @@ jobs:
           # read-only validations run here (non-model step) and the results are
           # embedded into the review prompt as trusted CI output.
           $digestPath = Join-Path $env:CODEX_WORKTREE 'preflight_digest.txt'
-          & python (Join-Path $env:CODEX_WORKTREE 'ci/review_preflight.py') $diffPath $env:CODEX_WORKTREE $digestPath
+          & $env:NF_CI_PYTHON_RESOLVED (Join-Path $env:CODEX_WORKTREE 'ci/review_preflight.py') $diffPath $env:CODEX_WORKTREE $digestPath
           "CODEX_DIGEST_PATH=$digestPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Run Codex CLI review
