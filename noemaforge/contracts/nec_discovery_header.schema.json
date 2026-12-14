@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noemaforge.dev/contracts/nec_discovery_header.schema.json",
+  "title": "NoemaForge NEC Discovery Header (candidate v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "domain_id", "domain_title", "owner_namespace", "author_ref", "header_revision", "objective", "tags", "aliases", "language", "scope_ref", "policy_epoch", "visibility"],
+  "$defs": {
+    "id": {"type": "string", "maxLength": 160, "pattern": "^[a-z0-9][a-z0-9._-]{0,62}:[a-z0-9][a-z0-9._-]{0,95}(?![\\s\\S])"},
+    "title": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "\\S", "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}(?![\\s\\S])"},
+    "labels": {"type": "array", "maxItems": 32, "uniqueItems": true, "items": {"$ref": "#/$defs/title"}},
+    "ref": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "id"],
+      "properties": {"kind": {"enum": ["domain", "task", "block", "artifact", "review"]}, "id": {"$ref": "#/$defs/id"}}
+    }
+  },
+  "properties": {
+    "apiVersion": {"const": "noemaforge.nec/v1"},
+    "kind": {"enum": ["NECDomainHeader", "NECTaskHeader"]},
+    "domain_id": {"$ref": "#/$defs/id"},
+    "domain_title": {"$ref": "#/$defs/title"},
+    "task_id": {"$ref": "#/$defs/id"},
+    "task_title": {"$ref": "#/$defs/title"},
+    "owner_namespace": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,62}(?![\\s\\S])"},
+    "author_ref": {"$ref": "#/$defs/id"},
+    "header_revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "objective": {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": "\\S"},
+    "tags": {"$ref": "#/$defs/labels"},
+    "aliases": {"$ref": "#/$defs/labels"},
+    "language": {"type": "string", "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,6}(?![\\s\\S])"},
+    "scope_ref": {"$ref": "#/$defs/id"},
+    "policy_epoch": {"$ref": "#/$defs/sha256"},
+    "visibility": {"enum": ["local", "shared"]},
+    "parent_domain_id": {"$ref": "#/$defs/id"},
+    "parent_task_id": {"$ref": "#/$defs/id"},
+    "related_refs": {"type": "array", "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/ref"}},
+    "supersedes_header_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "allOf": [
+    {"if": {"properties": {"kind": {"const": "NECTaskHeader"}}}, "then": {"required": ["task_id", "task_title"], "not": {"required": ["parent_domain_id"]}}, "else": {"not": {"anyOf": [{"required": ["task_id"]}, {"required": ["task_title"]}, {"required": ["parent_task_id"]}]}}},
+    {"if": {"properties": {"header_revision": {"const": 1}}}, "then": {"not": {"required": ["supersedes_header_sha256"]}}, "else": {"required": ["supersedes_header_sha256"]}}
+  ]
+}
