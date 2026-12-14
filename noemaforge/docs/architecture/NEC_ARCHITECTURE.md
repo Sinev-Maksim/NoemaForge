@@ -1,7 +1,7 @@
 # NoemaForge Evidence Chain (NEC)
 
 **Architecture decision:** OWNER_ACCEPTED, 2026-12-14.
-**Implementation:** PLANNED; Night Watch is the first consumer. Existing H6.9 candidate code is not production-qualified.
+**Implementation:** PARTIAL; Night Watch is the first consumer. Candidate discovery header, canonical encoding and semantic replay are documented in [NEC v1 protocol](../reference/NEC_PROTOCOL_V1.md). Existing H6.9 candidate code is not production-qualified.
 **Authority:** This document specifies target architecture and migration gates; it does not grant live execution, sharing, provider calls, host changes, merge or release.
 
 ## 1. Purpose and accepted decisions
