@@ -6,6 +6,12 @@ Duplicated source fragments and files explicitly marked as removed legacy materi
 
 Merged source fragments: 24.
 
+## Accepted architecture decision: NoemaForge Evidence Chain (NEC)
+
+Owner accepted on 2026-12-14: [NEC architecture and staged implementation contract](NEC_ARCHITECTURE.md). NEC is the common local-first, privacy-first, sequential hash-linked evidence and experience layer; the separate raw system-wide WORM proposal remains deferred. It preserves compact structured context, facts/hypotheses/decision summaries with provenance, exact action/tool/resource accounting and immutable corrections. Existing Night Watch Witness is the target Integrity Core, retaining synchronous PREPARE/COMMIT, independent anchor, rollback/replay protection and fail-closed admission; semantic compaction must not delay critical transitions. No existing guard is removed by this decision.
+
+Every task domain and task MUST have a nonempty searchable human-readable title plus stable namespaced identity, versioned discovery header and visibility policy. Local functions and authorized other users can discover, link, independently review and re-verify tasks and evidence. Design signed evidence exchange, distinct reviewer identities, explicit cross-chain references, forks and future scoped quorum/consensus policies now; local operation remains independent of remote peers. Shared data is opt-in and untrusted until verified; signatures and consensus do not bypass local capability, epoch, resource or owner gates. No cryptocurrency or mandatory public network. The detailed architecture defines schema, source-of-truth reuse, compaction, accounting and phased acceptance NEC-00 through NEC-10. First consumer: Night Watch. Status OWNER_ACCEPTED / IMPLEMENTATION_PLANNED / LIVE_BLOCKED; this is not release or host evidence.
+
 ## Fragment 1: ARCHITECTURE
 
 ### NoemaForge v0.9.0 unified code point

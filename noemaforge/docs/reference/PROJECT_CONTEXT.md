@@ -2,6 +2,10 @@
 
 NoemaForge is being prepared as a local-first `0.32.1` prelaunch package. The active package root is `noemaforge/`; runtime contracts live in `noemaforge/src`, deterministic policies live in `noemaforge/configs`, and executable coverage lives in `noemaforge/tests`.
 
+## NoemaForge Evidence Chain (NEC) — accepted target architecture
+
+Owner accepted NEC on 2026-12-14, with Witness as Integrity Core rather than a separate system-wide raw WORM store. The normative target and implementation gates are in [NEC architecture](../architecture/NEC_ARCHITECTURE.md), linked from the canonical architecture. Preserve exact action/tool/resource evidence and compressed structured context; every task domain and task has a searchable title and stable namespace identity. Build local-first with future authorized multi-user discovery, signed independent reviews and scoped consensus/federation compatibility. Separate synchronous safety transitions from semantic compaction; no rollback protection from an unanchored hash chain, no legacy protected writer fallback, no implicit sharing or live authorization. Night Watch first; system-wide rollout after qualification. OWNER_ACCEPTED / IMPLEMENTATION_PLANNED / LIVE_BLOCKED; existing H6.9, CI, host and release gates remain in force.
+
 The current release discipline treats documentation layout as a release gate, not as a cleanup preference. Markdown that remains active must live in subfolders under `noemaforge/docs`, `helpers` or `prelaunch`. The only Markdown files allowed directly in `noemaforge/docs` are `README.md`, `Manifest.md` and `TODO.md`. Changelog and release-history text is canonical in `noemaforge/docs/history/CHANGELOG.md`.
 
 Legacy root and top-level Markdown can contain useful historical context, but it is no longer part of the active package surface. Useful TODO content and standalone wiki pages are migrated into canonical `noemaforge/docs` locations before obsolete source files are moved to project trash. Trash is a quarantine area for normal autonomous work and is excluded from active-tree hygiene scans, release manifests and package checksums.

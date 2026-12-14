@@ -8,6 +8,10 @@ pinned sources. No previously completed native scenario is required again
 without a relevant dependency or environment change. The production admission
 gate continues to refuse a missing actual host attestor.
 
+## Accepted evolution into NEC (2026-12-14)
+
+The owner accepts [NoemaForge Evidence Chain (NEC)](../architecture/NEC_ARCHITECTURE.md) and Witness as its target Integrity Core. This contract remains normative for the current NW candidate until a verified migration preserves or strengthens every safety guarantee. Semantic compaction, searchable domain/task headers, accounting, signed cross-user reviews and later scoped consensus are additional evidence functions, not a replacement for synchronous PREPARE/COMMIT or independently protected local rollback/admission state. No batching of critical transitions, no legacy fallback in protected scope, no remote endorsement as local execution authority. No host configuration, network exchange, provider calls, merge or release authorized by this decision. See NEC-02 and NEC-07 acceptance gates; existing pending states remain pending.
+
 ## Threat and trust boundary
 
 The current protected file policies grant OWNER and SYSTEM full control. The
