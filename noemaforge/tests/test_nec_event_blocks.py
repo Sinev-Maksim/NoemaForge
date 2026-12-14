@@ -98,7 +98,7 @@ class EventTests(unittest.TestCase):
         out = self.summary(events)
         self.assertEqual((out['logical_actions'], out['attempts'], out['retries'], out['captured_events']), (2, 3, 1, 10))
         self.assertEqual(out['phase_counts']['started'], 2)
-        self.assertEqual(out['tool_inventory'][0]['outcomes'], dict(cancelled=0, denied=1, failed=1, succeeded=1, unknown=0))
+        self.assertEqual(out['tool_inventory'][0]['outcomes'], dict(cancelled=0, denied=1, failed=1, succeeded=1, unknown=0, receipt_complete=0))
 
     def test_unknown_not_started_not_zero(self):
         events = attempt(terminal='unknown', model=True, phases=['requested', 'approved', 'unknown'])
@@ -377,8 +377,8 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(validator.is_valid(event))
 
 
-FIXED_BLOCK_HASH = '9d1c433e7d00cd4213356267dceaa406656bbb3d8e603e2ac9a34afb7561fe90'
-FIXED_PAYLOAD_HASH = 'f8f1e7e6712c846c5b322780e9aec2502a3d0be1cb5acb2adcbd63e401896cd2'
+FIXED_BLOCK_HASH = '4c7ab95f01511554fc3680ee6d58f357a4b7de423a6670babc2c1a2bd04892ae'
+FIXED_PAYLOAD_HASH = '10642fc5d321b6e44d56ba05f032c38e0fd453c48429f2fdeb5b5a1c6df95abb'
 
 if __name__ == '__main__':
     unittest.main()

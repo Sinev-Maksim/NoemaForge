@@ -69,7 +69,9 @@
         "succeeded",
         "failed",
         "cancelled",
-        "unknown"
+        "unknown",
+        "reserved",
+        "receipt_complete"
       ]
     },
     "action_kind": {
@@ -77,6 +79,12 @@
         "tool",
         "model",
         "control"
+      ]
+    },
+    "capture_profile": {
+      "enum": [
+        "explicit_lifecycle",
+        "nw_lab_receipt"
       ]
     },
     "model": {
@@ -170,7 +178,8 @@
               "requested",
               "approved",
               "denied",
-              "started"
+              "started",
+              "reserved"
             ]
           }
         }
@@ -179,6 +188,47 @@
         "properties": {
           "metrics": {
             "maxProperties": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "capture_profile"
+        ],
+        "properties": {
+          "capture_profile": {
+            "const": "nw_lab_receipt"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "action_kind": {
+            "const": "model"
+          },
+          "attempt_no": {
+            "const": 1
+          },
+          "phase": {
+            "enum": [
+              "reserved",
+              "receipt_complete",
+              "unknown"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "phase": {
+            "not": {
+              "enum": [
+                "reserved",
+                "receipt_complete"
+              ]
+            }
           }
         }
       }
@@ -192,7 +242,7 @@
     "positive": {"type":"integer","minimum":1,"maximum":9007199254740991},
     "context": {"type":"object","additionalProperties":false,"required":["domain_id","task_id","run_id","scope_ref","policy_epoch","visibility"],"properties":{"domain_id":{"$ref":"#/$defs/id"},"task_id":{"$ref":"#/$defs/id"},"run_id":{"$ref":"#/$defs/id"},"scope_ref":{"$ref":"#/$defs/id"},"policy_epoch":{"$ref":"#/$defs/sha256"},"visibility":{"enum":["local","shared"]}}},
     "source": {"type":"object","additionalProperties":false,"required":["stream_id","record_id","sha256"],"properties":{"stream_id":{"$ref":"#/$defs/id"},"record_id":{"$ref":"#/$defs/id"},"sha256":{"$ref":"#/$defs/sha256"}}},
-    "model": {"type":"object","additionalProperties":false,"required":["provider_id","model_id","model_version"],"properties":{"provider_id":{"$ref":"#/$defs/id"},"model_id":{"$ref":"#/$defs/id"},"model_version":{"$ref":"#/$defs/id"}}},
+    "model": {"type":"object","additionalProperties":false,"required":["provider_id","model_id","model_version"],"properties":{"provider_id":{"$ref":"#/$defs/id"},"model_id":{"oneOf":[{"$ref":"#/$defs/id"},{"const":null}]},"model_version":{"oneOf":[{"$ref":"#/$defs/id"},{"const":null}]}}},
     "metrics": {"type":"object","additionalProperties":false,"required":[],"properties":{"wall_ms":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"ms"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"ms"},"source":{"const":null}}}]},"cpu_ms":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"ms"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"ms"},"source":{"const":null}}}]},"gpu_ms":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"ms"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"ms"},"source":{"const":null}}}]},"peak_ram_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"peak_vram_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"input_tokens":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"tokens"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"tokens"},"source":{"const":null}}}]},"cached_input_tokens":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"tokens"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"tokens"},"source":{"const":null}}}]},"output_tokens":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"tokens"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"tokens"},"source":{"const":null}}}]},"read_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"write_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"network_rx_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"network_tx_bytes":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed","estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"bytes"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"bytes"},"source":{"const":null}}}]},"estimated_cost_microusd":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["estimated"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"microUSD"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"microUSD"},"source":{"const":null}}}]},"billed_cost_microusd":{"oneOf":[{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"enum":["observed"]},"value":{"$ref":"#/$defs/count"},"unit":{"const":"microUSD"},"source":{"$ref":"#/$defs/source"}}},{"type":"object","additionalProperties":false,"required":["status","value","unit","source"],"properties":{"status":{"const":"unknown"},"value":{"const":null},"unit":{"const":"microUSD"},"source":{"const":null}}}]}}},
     "inventory": {"type":"object","additionalProperties":false,"required":["status","expected","reason_codes"],"properties":{"status":{"enum":["reconciled","incomplete"]},"expected":{"type":"array","items":{"$ref":"#/$defs/source"},"maxItems":512,"minItems":0,"uniqueItems":true},"reason_codes":{"type":"array","items":{"$ref":"#/$defs/id"},"maxItems":32,"minItems":0,"uniqueItems":true}}}
   }

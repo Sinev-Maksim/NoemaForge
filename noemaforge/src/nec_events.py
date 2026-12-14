@@ -14,11 +14,13 @@ API = 'noemaforge.nec/v1'
 ID = re.compile(r'[a-z0-9][a-z0-9._-]{0,62}:[a-z0-9][a-z0-9._-]{0,95}')
 SHA = re.compile(r'[0-9a-f]{64}')
 TIMESTAMP = re.compile(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z', re.ASCII)
-PHASES = ('requested', 'approved', 'denied', 'started', 'succeeded', 'failed', 'cancelled', 'unknown')
-TERMINAL = frozenset(('denied', 'succeeded', 'failed', 'cancelled', 'unknown'))
+PHASES = ('requested', 'approved', 'denied', 'started', 'succeeded', 'failed', 'cancelled', 'unknown',
+          'reserved', 'receipt_complete')
+TERMINAL = frozenset(('denied', 'succeeded', 'failed', 'cancelled', 'unknown', 'receipt_complete'))
 NEXT = {'requested': {'approved', 'denied', 'cancelled', 'unknown'},
         'approved': {'started', 'cancelled', 'unknown'},
-        'started': {'succeeded', 'failed', 'cancelled', 'unknown'}}
+        'started': {'succeeded', 'failed', 'cancelled', 'unknown'},
+        'reserved': {'receipt_complete', 'unknown'}}
 # Units are fixed by v1; cost is integer micro-USD, not floating currency.
 METRICS = {'wall_ms': ('ms', 'sum'), 'cpu_ms': ('ms', 'sum'), 'gpu_ms': ('ms', 'sum'),
            'peak_ram_bytes': ('bytes', 'max'), 'peak_vram_bytes': ('bytes', 'max'),
@@ -86,7 +88,7 @@ def validate_event(event):
     canonical_bytes(event)
     fields(event, ('apiVersion', 'kind', 'event_id', 'action_id', 'attempt_id', 'attempt_no',
                    'context', 'source', 'time', 'phase', 'tool_id', 'tool_version',
-                   'action_kind', 'metrics'), ('retry_of', 'model', 'parent_action_id'), 'NEC_EVENT_FIELDS')
+                   'action_kind', 'metrics'), ('retry_of', 'model', 'parent_action_id', 'capture_profile'), 'NEC_EVENT_FIELDS')
     require(event['apiVersion'] == API and event['kind'] == 'NECActionEvent', 'NEC_EVENT_KIND')
     require(all(matches(event[k], ID) for k in ('event_id', 'action_id', 'attempt_id', 'tool_id', 'tool_version')), 'NEC_EVENT_ID')
     require(integer(event['attempt_no']) and event['attempt_no'] > 0, 'NEC_ATTEMPT_NUMBER')
@@ -98,10 +100,19 @@ def validate_event(event):
     validate_source(event['source'])
     timestamp(event['time'])
     require(event['phase'] in PHASES and event['action_kind'] in ('tool', 'model', 'control'), 'NEC_EVENT_PHASE')
+    profile = event.get('capture_profile', 'explicit_lifecycle')
+    require(profile in ('explicit_lifecycle', 'nw_lab_receipt'), 'NEC_CAPTURE_PROFILE')
+    if profile == 'nw_lab_receipt':
+        require(event['action_kind'] == 'model' and event['attempt_no'] == 1 and
+                event['phase'] in ('reserved', 'receipt_complete', 'unknown'), 'NEC_CAPTURE_PROFILE')
+    else:
+        require(event['phase'] not in ('reserved', 'receipt_complete'), 'NEC_CAPTURE_PROFILE')
     if event['action_kind'] == 'model':
         model = event.get('model')
         fields(model, ('provider_id', 'model_id', 'model_version'), code='NEC_MODEL_ID')
-        require(all(matches(v, ID) for v in model.values()), 'NEC_MODEL_ID')
+        require(matches(model['provider_id'], ID) and all(model[k] is None or matches(model[k], ID)
+                for k in ('model_id', 'model_version')) and
+                (model['model_id'] is not None or model['model_version'] is None), 'NEC_MODEL_ID')
     else:
         require('model' not in event, 'NEC_MODEL_ID')
     metrics = event['metrics']
@@ -191,10 +202,11 @@ def summarize(events, context, inventory):
         event_sources.add(source_key)
         desc = (event['tool_id'], event['tool_version'], event['action_kind'])
         parent = event.get('parent_action_id')
-        identity = (aid, event['attempt_no'], event.get('retry_of'), desc, event.get('model'), parent)
+        profile = event.get('capture_profile', 'explicit_lifecycle')
+        identity = (aid, event['attempt_no'], event.get('retry_of'), desc, event.get('model'), parent, profile)
         prior = attempts.get(tid)
         if prior is None:
-            require(phase == 'requested', 'NEC_PHASE_ORDER')
+            require(phase == ('reserved' if profile == 'nw_lab_receipt' else 'requested'), 'NEC_PHASE_ORDER')
             prev = actions.get(aid)
             if prev is None:
                 require(event['attempt_no'] == 1, 'NEC_RETRY_ORDER')
@@ -216,7 +228,7 @@ def summarize(events, context, inventory):
             prior['started'] |= phase == 'started'
             prior['time'] = event['time']
         if event['metrics']:
-            require(prior['started'] or phase == 'unknown', 'NEC_METRIC_UNSTARTED')
+            require(prior['started'] or phase in ('unknown', 'receipt_complete'), 'NEC_METRIC_UNSTARTED')
             for name, metric in event['metrics'].items():
                 if metric['source'] is not None:
                     key = (name, *bind_source(metric['source'], tid))
@@ -229,13 +241,14 @@ def summarize(events, context, inventory):
     tools = {}
     possible = []
     for attempt in attempts.values():
-        _, _, _, desc, model, _ = attempt['identity']
+        _, _, _, desc, model, _, _ = attempt['identity']
         key = desc + (() if model is None else tuple(model[k] for k in ('provider_id', 'model_id', 'model_version')))
         tool = tools.setdefault(key, Counter())
         tool['attempts'] += 1
         tool[attempt['phase']] += 1
         tool['started'] += int(attempt['started'])
-        if attempt['started'] or attempt['phase'] == 'unknown':
+        tool['confirmed_execution'] += int(attempt['started'] or attempt['phase'] == 'receipt_complete')
+        if attempt['started'] or attempt['phase'] in ('unknown', 'receipt_complete'):
             possible.append(attempt)
         if not attempt['started'] and attempt['phase'] == 'unknown':
             tool['unknown_start'] += 1
@@ -260,8 +273,9 @@ def summarize(events, context, inventory):
             'attempts': len(attempts), 'retries': len(attempts) - len(actions),
             'phase_counts': {p: counts[p] for p in PHASES},
             'unknown_start_attempts': sum(not a['started'] and a['phase'] == 'unknown' for a in attempts.values()),
+            'confirmed_execution_attempts': sum(a['started'] or a['phase'] == 'receipt_complete' for a in attempts.values()),
             'tool_inventory': [{'tool_id': key[0], 'tool_version': key[1], 'action_kind': key[2],
                                 'model': dict(zip(('provider_id', 'model_id', 'model_version'), key[3:])) if len(key) > 3 else None,
-                                'attempts': v['attempts'], 'started': v['started'], 'unknown_start': v['unknown_start'],
-                                'outcomes': {p: v[p] for p in sorted(TERMINAL)}} for key, v in sorted(tools.items())],
+                                'attempts': v['attempts'], 'started': v['started'], 'confirmed_execution': v['confirmed_execution'], 'unknown_start': v['unknown_start'],
+                                'outcomes': {p: v[p] for p in sorted(TERMINAL)}} for key, v in sorted(tools.items(), key=lambda pair: tuple('' if x is None else x for x in pair[0]))],
             'metrics': metrics}
