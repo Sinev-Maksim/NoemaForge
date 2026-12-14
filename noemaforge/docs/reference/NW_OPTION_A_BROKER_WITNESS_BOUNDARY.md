@@ -138,3 +138,68 @@ collector trust decision, complete writer inventory, and migration are pending.
   Keep live flags disabled and release blocked until all required evidence and
   explicit bounded owner authorization exist. This Windows external-lab work
   does not imply target Debian acceptance or production release evidence.
+
+## Implemented transition-adapter candidate (2026-12-14)
+
+`nw_witnessed_transitions.py` wraps the existing atomic logical lease and
+physical fence transactions with a pinned witness client. It holds a trusted
+caller-supplied all-writer barrier across observation, PREPARE, the actual
+mutation, post-observation, exact transition validation, COMMIT and independent
+head readback. The current and post observations read the scoped SQLite rows
+under BEGIN IMMEDIATE and the supplied retained file inventory; schema and
+history-prefix checks are not replaced by a digest comparison. The adapter
+checks exact lease row deltas, the expected audit event and payload, existing
+fence ticket/root/phase, and unchanged ledger/claim bytes. Separate structural
+validators require exactly one ledger event append or one claim addition
+without rewriting/removing history. They do not yet invoke semantic Supervisor
+replay or the existing ledger/claim writers.
+
+Predictable lease-busy, duplicate, pending physical-fence and root/scope
+refusals are checked before PREPARE; the underlying mutation still revalidates
+its own transaction. An unexpected error after PREPARE, lost acknowledgment,
+invalid post-state, uncertain barrier teardown or witness readback failure
+faults the current client. An already committed SQLite change is **not**
+rolled back by a later witness/metadata failure. In witnessed physical mode,
+metadata is also checked after SQL COMMIT but before witness COMMIT; failure
+leaves witness PREPARE pending. A fresh client may inspect a committed current
+head, but must never retry the same operation as a new authorized dispatch.
+
+The existing `pipeline_lease_atomic.command` accepts an explicit trusted
+`transition_client` for status/acquire/release/preempt. This mode never falls
+back on errors; witnessed release/preempt requires an explicit lease ID.
+`BrokerPhysicalFence` accepts the same exact client type only with its strict
+DB Guard. It routes reserve, bind, verify and complete through that client.
+The current native authority and pipeline runtime do **not** supply this
+client yet. The default legacy routes are unchanged; this is a staged
+migration, not mandatory production enforcement. The endpoint, complete
+file reader and barrier are trusted host dependencies, not authenticated or
+OS-independent in these tests. Do not construct them from a worker request.
+
+### Known writer inventory at the reviewed candidate
+
+The following was inspected at c964f4441f7d7549bd0e93982d72d30493f8fa85.
+Line numbers are for that source revision and this is not an exhaustive audit
+of installed executables, old checkouts, scheduled jobs or direct SQL users.
+
+| Source / route | Required migration or exclusion |
+| --- | --- |
+| `pipeline_runtime.py` 435/440 schema, 462 active snapshot, 3157 CLI command | Existing logical API; explicit command mode implemented, runtime caller and all non-CLI consumers must share the broker-owned client. Provisioning/schema mutation is separate from runtime admission. |
+| `pipeline_lease_atomic.py` acquire/finish/active_snapshot and command | Exact transition client implemented; raw calls remain legacy and must be excluded from the protected canonical store. |
+| `pipeline_lease_physical.py` reserve/bind/verify/complete | Wrapped without changing the physical transaction functions. |
+| `nw_native_physical_fence.py` broker bridge | Explicit witnessed strict mode implemented; no fallback if provided. |
+| `nw_native_cli_authority.py` 191/193 broker construction, 198 claim writer | Wire the same protected client and trusted file-writer path before enabling production. |
+| `nw_continuous_supervisor.py` 161/169 Ledger.append, 370/377 LAB append, 452/470/486/505/517/553/584 | All ledger events, not just LAB_RESERVE, must go through one witnessed writer with actual semantic replay and exact durable post-state. |
+| `nw_native_cli_round_driver.py` 182 ledger lease, 210/216/220/232/238 LAB append | Ensure reserve/receipt/round commits and admission share the same witness, with no nested acquisition of the existing ledger lease. |
+| `nw_ipc_execution_gate.py` 148 IPC_HANDOFF append | Migrate via the same ledger writer; no direct append bypass. |
+| `nw_native_cli_grant.py` 80 claim_launch | Exact claim addition and immutable history check must be integrated; no automatic removal or reissue. |
+
+Proposed lock order for actual composition: existing supervisor exclusive lease
+when required by the round, then the one broker-owned transition barrier,
+then scoped broker SQLite observation/mutation and independent witness
+transactions. Do not hold a broker SQLite write transaction across IPC to a
+witness collector that needs its own conflicting DB lock; the all-writer
+barrier spans the separate transactions. A process-local test mutex is not
+proof of exclusion of other processes. The final collector/endpoint design
+must establish completeness and trusted semantic authorization before COMMIT,
+and qualification must cover independent broker/witness principals and all
+writer paths. Production gate still denies the missing actual host attestor.

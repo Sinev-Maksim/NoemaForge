@@ -170,11 +170,27 @@ def finish(conn, *, lease_id=None, preempt=False, reason=''):
         return {'lease_id': active['lease_id'], 'state': state}
 
 
-def command(conn, args, *, safe_id, runtime_snapshot):
-    """Canonical pipeline CLI adapter; result shape remains JSON-compatible."""
+def command(conn, args, *, safe_id, runtime_snapshot, transition_client=None):
+    """Canonical CLI adapter; explicit witnessed mode never falls back.
+
+    Default remains legacy compatibility until a separately protected broker
+    configures the independent endpoint and excludes legacy/direct writers.
+    A request or environment variable must not construct transition_client.
+    Status is informational, not an admission/dispatch permit.
+    """
+    def witnessed(method, **kwargs):
+        from nw_witnessed_transitions import WitnessedTransitions
+        if type(transition_client) is not WitnessedTransitions:
+            raise LeaseError('lease_witness_client_required')
+        try:return getattr(transition_client,method)(conn,**kwargs)
+        except LeaseError:raise
+        except Exception as exc:
+            code = {'WITNESS_PENDING_RECOVERY_REQUIRED':'lease_witness_pending',
+                    'WITNESS_STATE_DRIFT':'lease_witness_state_drift'}.get(str(exc),'lease_witness_unavailable')
+            raise LeaseError(code) from None
     try:
         if args.lease_action == 'status':
-            active = active_snapshot(conn)
+            active = active_snapshot(conn) if transition_client is None else witnessed('active_snapshot')
             limit = int(args.limit)
             if limit < 0 or limit > 10000:
                 raise LeaseError('lease_invalid_limit')
@@ -190,13 +206,17 @@ def command(conn, args, *, safe_id, runtime_snapshot):
             return {'ok': True, 'active': active, 'items': items, 'runtime': runtime_snapshot()}
         if args.lease_action == 'acquire':
             owner = safe_id(args.owner or 'operator')
-            result = acquire(conn, owner=owner, task_id=safe_id(args.task_id or owner),
-                             priority=args.priority, ttl_seconds=args.ttl_seconds,
-                             lease_id=args.lease_id, reason=args.reason or '', preempt=args.preempt)
-        elif args.lease_action == 'release':
-            result = finish(conn, lease_id=args.lease_id)
-        elif args.lease_action == 'preempt':
-            result = finish(conn, lease_id=args.lease_id, preempt=True, reason=args.reason or 'operator preemption')
+            request = dict(owner=owner, task_id=safe_id(args.task_id or owner),
+                           priority=args.priority, ttl_seconds=args.ttl_seconds,
+                           lease_id=args.lease_id, reason=args.reason or '', preempt=args.preempt)
+            result = (acquire(conn, **request) if transition_client is None else
+                      witnessed('acquire', operation_id='lease-'+uuid.uuid4().hex, **request))
+        elif args.lease_action in ('release','preempt'):
+            preempt = args.lease_action == 'preempt'
+            request = dict(lease_id=args.lease_id, preempt=preempt,
+                           reason=(args.reason or 'operator preemption') if preempt else '')
+            result = (finish(conn, **request) if transition_client is None else
+                      witnessed('finish', operation_id='lease-'+uuid.uuid4().hex, **request))
         else:
             raise LeaseError('unknown_lease_action')
         return {'ok': True, **result}

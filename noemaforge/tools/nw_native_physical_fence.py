@@ -11,6 +11,7 @@ from pathlib import Path
 import sqlite3
 import os
 import stat
+import uuid
 
 from pipeline_lease_physical import (FenceScope, reserve, bind_root, verify,
                                      complete, require)
@@ -61,13 +62,18 @@ class BrokerPhysicalFence:
     from strict mode. A precommit metadata check is not atomic with the OS or
     protection against same-SID writers. No recovery of a lost ticket.
     """
-    def __init__(self, *, pin, scope, guard_pin=None):
+    def __init__(self, *, pin, scope, guard_pin=None, transition_client=None):
         require(type(pin) is PhysicalLeasePin and type(scope) is FenceScope and
                 (pin.lease_id, pin.owner, pin.task_id) == (scope.lease_id, scope.owner, scope.task_id),
                 'physical_fence_pin_scope')
         self._path = Path(pin.database); self._identity = _identity(self._path)
         self._conn = self._ticket = self._guard = None
         self._strict = guard_pin is not None; self._faulted = False
+        self._transitions = transition_client
+        if transition_client is not None:
+            from nw_witnessed_transitions import WitnessedTransitions
+            require(self._strict and type(transition_client) is WitnessedTransitions,
+                    'physical_fence_witness_guard_required')
         try:
             if self._strict:
                 from windows_canonical_db_guard import retain_db_guard
@@ -101,7 +107,17 @@ class BrokerPhysicalFence:
     def _run(self, operation, *, closing=False, **kwargs):
         try:
             self._check_path()
-            if self._strict:
+            if self._transitions is not None:
+                # Explicit candidate mode only. No fallback to a legacy write
+                # if the witness is unavailable or has an uncertain PREPARE.
+                if operation is verify:
+                    result=self._transitions.verify_fence(self._conn,checkpoint=self._check_path,**kwargs)
+                else:
+                    dispatch={reserve:self._transitions.reserve,bind_root:self._transitions.bind_root,
+                              complete:self._transitions.complete}
+                    result=dispatch[operation](self._conn,operation_id='fence-'+uuid.uuid4().hex,
+                                               checkpoint=self._check_path,**kwargs)
+            elif self._strict:
                 result=operation(self._conn, checkpoint=self._check_path, **kwargs)
             else:
                 result=operation(self._conn, **kwargs)
