@@ -1,6 +1,7 @@
 """Local disposable OS lock tests, not independent witness/host attestation."""
 from pathlib import Path
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -57,6 +58,42 @@ class LedgerLeaseTests(unittest.TestCase):
             self.ledger.require_lease()
         with other.lease():
             other.require_lease()
+
+    def test_actual_process_contention_and_release(self):
+        code = """
+import sys
+from nw_continuous_supervisor import Ledger
+ledger = Ledger(sys.argv[1])
+try:
+    with ledger.lease():
+        ledger.require_lease()
+        print('ACQUIRED')
+except RuntimeError as exc:
+    print(str(exc))
+"""
+        cmd = [sys.executable, '-B', '-W', 'error::ResourceWarning', '-c', code,
+               str(self.ledger.root)]
+        with self.ledger.lease():
+            child = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=10)
+            self.assertEqual(child.stdout.strip(), 'ANOTHER_SUPERVISOR_ACTIVE_OR_LOCK_UNAVAILABLE')
+            self.ledger.require_lease()
+        child = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=10)
+        self.assertEqual(child.stdout.strip(), 'ACQUIRED')
+
+    def test_same_object_thread_contention(self):
+        errors = []
+        def other():
+            try:
+                with self.ledger.lease():
+                    errors.append('UNEXPECTED_ACQUISITION')
+            except RuntimeError as exc:
+                errors.append(str(exc))
+        with self.ledger.lease():
+            thread = threading.Thread(target=other)
+            thread.start(); thread.join(timeout=5)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(errors, ['ANOTHER_SUPERVISOR_ACTIVE_OR_LOCK_UNAVAILABLE'])
+            self.ledger.require_lease()
 
     def test_body_exception_releases_without_fault(self):
         with self.assertRaisesRegex(RuntimeError, 'body failure'):
