@@ -49,7 +49,7 @@ class CompositionTests(unittest.TestCase):
 
     def test_complete_config_is_not_attestation(self):
         self.assertEqual(c.protected_pins(self.authority,supervisor=self.supervisor),c.ProductionPins(self.key,self.physical,self.db,self.claim,RUNTIME))
-        with self.assertRaisesRegex(ValueError,'LAB_ACTUAL_HOST_ATTESTOR_UNAVAILABLE'):
+        with self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_INTEGRITY_CORE_REQUIRED'):
             c.require_live_composition(self.authority,self.engine,supervisor=self.supervisor)
         self.assertFalse(self.attestor.mock_calls);self.loader.assert_not_called()
 
@@ -116,7 +116,7 @@ class CompositionTests(unittest.TestCase):
 
     def test_transport_refuses_before_reservation_or_host(self):
         args=dict(role='implementer',call_id='c1',prompt='inert',cwd=None,stdout=None,stderr=None,timeout_sec=60,claude_estimate_cap_usd='3')
-        with self.assertRaisesRegex(ValueError,'LAB_ACTUAL_HOST_ATTESTOR_UNAVAILABLE'):self.transport.call(**args)
+        with self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_INTEGRITY_CORE_REQUIRED'):self.transport.call(**args)
         with patch.object(self.transport,'engine',Mock()),self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_ENGINE_REQUIRED'):self.transport.call(**args)
         self.loader.assert_not_called();self.assertFalse(self.attestor.mock_calls)
 
@@ -126,7 +126,7 @@ class CompositionTests(unittest.TestCase):
             for method in (lambda: self.engine.execute(plan=None,lease=None,authority=self.authority,cwd=None,stdout=None,stderr=None),
                            lambda: e._run_prepared(None,None,self.authority,None,None,None,None,None),
                            lambda: e._run_contained(None,None,self.authority,None,None,None,None,None)):
-                with self.assertRaisesRegex(ValueError,'LAB_ACTUAL_HOST_ATTESTOR_UNAVAILABLE'):method()
+                with self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_INTEGRITY_CORE_REQUIRED'):method()
         self.assertFalse(self.attestor.mock_calls);self.loader.assert_not_called()
 
     def test_engine_default_disabled_and_fixture_separate(self):
@@ -157,7 +157,7 @@ class CompositionTests(unittest.TestCase):
         for workspace, digest in ((SCOPE['workspace'],'d'*64),(r'C:\NW\other',BASELINE.sha256)):
             with self.assertRaisesRegex(ValueError,'ARTIFACT_BASELINE_SCOPE'):
                 c.require_live_transport(self.transport,supervisor=self.supervisor,baseline_sha256=digest,workspace=workspace)
-        with self.assertRaisesRegex(ValueError,'LAB_ACTUAL_HOST_ATTESTOR_UNAVAILABLE'):
+        with self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_INTEGRITY_CORE_REQUIRED'):
             c.require_live_transport(self.transport,supervisor=self.supervisor,baseline_sha256=BASELINE.sha256,workspace=SCOPE['workspace'])
         self.assertFalse(self.attestor.mock_calls);self.loader.assert_not_called()
 

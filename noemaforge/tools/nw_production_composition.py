@@ -95,10 +95,32 @@ def protected_pins(authority, *, supervisor=None):
     return pins
 
 
+def _require_integrity_core(authority):
+    """Require the actual bound, leased and clean NEC Integrity Core.
+
+    This is still only a local protocol check: the endpoint, retained collector,
+    sole-writer exclusion and OS identities require independent host attestation.
+    No request-supplied replacement, initialization, recovery or raw fallback.
+    """
+    from nw_witnessed_writers import WitnessedWriters
+    from nw_witnessed_transitions import WitnessedTransitions
+    writers = authority._witnessed_writers
+    require(type(writers) is WitnessedWriters,
+            'LAB_PRODUCTION_INTEGRITY_CORE_REQUIRED')
+    require(type(writers._client) is WitnessedTransitions,
+            'LAB_PRODUCTION_INTEGRITY_CLIENT_REQUIRED')
+    # The existing Authority check enforces exact supervisor, database, claim
+    # root and actual current-thread Ledger lease ownership. Keep the same
+    # lock order: supervisor lease -> transition barrier -> observation.
+    authority._check_writers_binding()
+    writers.read()  # clean Witness head, full retained observation and semantic replay
+
+
 def require_live_authority(authority, *, supervisor=None, baseline_sha256=None, workspace=None):
     pins=protected_pins(authority,supervisor=supervisor)
     if baseline_sha256 is not None or workspace is not None:
         pins.artifacts.check_baseline(workspace=workspace,baseline_sha256=baseline_sha256)
+    _require_integrity_core(authority)
     # Deliberately no accepted OsAttestor implementation yet. Do NOT convert
     # this into a boolean, a protocol/type-shape check or report/hash acceptance.
     # A future reviewed concrete attestor must establish real current OS facts.
