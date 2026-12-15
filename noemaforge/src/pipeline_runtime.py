@@ -58,6 +58,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import production_ai_contracts
+from pipeline_lease_atomic import LEGACY_LEASE_ACCESS, lease_access
 import selection_refresh_runtime as selection_refresh
 from noemaforge_version import RUNTIME_VERSION
 from platform_paths import DEFAULT_PATHS as _pp
@@ -458,9 +459,11 @@ def _seconds_from_now(seconds: int) -> str:
     return (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=int(seconds))).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def _active_unexpired_lease(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
-    from pipeline_lease_atomic import active_snapshot
-    return active_snapshot(conn)
+def _active_unexpired_lease(conn: sqlite3.Connection, *, transition_client=None) -> Optional[Dict[str, Any]]:
+    from pipeline_lease_atomic import active_snapshot, witnessed_call
+    if transition_client is None:
+        return active_snapshot(conn)
+    return witnessed_call(conn, transition_client, "active_snapshot")
 
 
 def upsert_stage_states(conn: sqlite3.Connection, run_id: str, stages: List[str], current_stage: str, status: str) -> None:
@@ -2833,11 +2836,12 @@ def queue_cmd(args: argparse.Namespace) -> None:
         print(f"{rec['run_id']}\t{rec['pipeline_id']}\t{rec['status']}\t{rec['current_stage']}\t{rec['next_command']}")
 
 
-def metrics_cmd(args: argparse.Namespace) -> None:
+def metrics_cmd(args: argparse.Namespace, *, protected_writers=LEGACY_LEASE_ACCESS) -> None:
     root = Path(args.root).resolve() if args.root else DEFAULT_ROOT
     state = Path(args.state).resolve() if args.state else DEFAULT_STATE
-    conn = db_connect(state)
-    rows = conn.execute("SELECT status FROM runs").fetchall()
+    with lease_access(state, connect_legacy=db_connect, protected_writers=protected_writers) as (conn, client):
+        active_lease = _active_unexpired_lease(conn, transition_client=client)
+        rows = conn.execute("SELECT status FROM runs").fetchall()
     status_counts: Dict[str, int] = {}
     for (status,) in rows:
         status_counts[status] = status_counts.get(status, 0) + 1
@@ -2845,7 +2849,6 @@ def metrics_cmd(args: argparse.Namespace) -> None:
     readiness = 100
     runtime = runtime_snapshot()
     degraded = degraded_readonly_state()
-    active_lease = _active_unexpired_lease(conn)
     if not runtime.get("ok"):
         readiness -= 40
     if degraded.get("active"):
@@ -3153,11 +3156,11 @@ def event_log_cmd(args: argparse.Namespace) -> None:
         print(f"{rec['id']}\t{rec['ts']}\t{rec['run_id']}\t{rec['event_type']}")
 
 
-def lease_cmd(args: argparse.Namespace) -> None:
+def lease_cmd(args: argparse.Namespace, *, protected_writers=LEGACY_LEASE_ACCESS) -> None:
     from pipeline_lease_atomic import command
     state = Path(args.state).resolve() if args.state else DEFAULT_STATE
-    conn = db_connect(state)
-    result = command(conn, args, safe_id=safe_id, runtime_snapshot=runtime_snapshot)
+    with lease_access(state, connect_legacy=db_connect, protected_writers=protected_writers) as (conn, client):
+        result = command(conn, args, safe_id=safe_id, runtime_snapshot=runtime_snapshot, transition_client=client)
     print(json_dumps(result))
     if not result["ok"]:
         raise SystemExit(1)
@@ -3534,9 +3537,20 @@ def normalize_global_argv(argv: Optional[List[str]]) -> List[str]:
     return global_opts + rest
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None, *, protected_writers=LEGACY_LEASE_ACCESS) -> int:
+    """Trusted broker injection is keyword-only; ordinary CLI stays unprotected.
+
+    A protected caller must supply its bound WitnessedWriters under the owned
+    Supervisor lease. Only lease/metrics handlers are qualified by this route.
+    Never accept a client from argv, environment or a request Namespace.
+    """
     parser = build_parser()
     args = parser.parse_args(normalize_global_argv(argv))
+    if protected_writers is not LEGACY_LEASE_ACCESS:
+        if args.func not in (lease_cmd, metrics_cmd):
+            raise ValueError("lease_witness_runtime_command_required")
+        args.func(args, protected_writers=protected_writers)
+        return 0
     _db_connections: list[sqlite3.Connection] = []
     _DB_CONNECTION_TRACK_STACK.append(_db_connections)
     try:

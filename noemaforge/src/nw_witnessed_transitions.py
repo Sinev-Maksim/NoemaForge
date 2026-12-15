@@ -346,6 +346,16 @@ class WitnessedTransitions:
                 raise
         return _unwrap(self._locked(operation))
 
+    def status_snapshot(self,conn,*,limit):
+        """Keep the verified active and historical lease rows under one barrier."""
+        def operation():
+            self._check(conn)
+            try:return atomic._status_snapshot(conn,limit)
+            except atomic.LeaseError as exc:
+                if str(exc) in ('lease_physical_fence_pending','lease_invalid_limit'):return _Refusal(exc)
+                raise
+        return _unwrap(self._locked(operation))
+
     def reserve(self,conn,*,operation_id,scope,checkpoint=None):
         return self._mutate(conn,operation_id=operation_id,action=lambda:physical.reserve(conn,scope=scope,checkpoint=checkpoint),
                             validate=lambda b,a,t:_physical_delta(b,a,kind=physical.OPEN,ticket=t),

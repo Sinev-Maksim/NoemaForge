@@ -5,7 +5,8 @@ These records express logical resource ownership, not OS process containment.
 No live dispatch is authorized here. Mixed-version writers using REPLACE and
 process lifetime/preemption still require separate qualification.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 import json
 import re
@@ -170,39 +171,110 @@ def finish(conn, *, lease_id=None, preempt=False, reason=''):
         return {'lease_id': active['lease_id'], 'state': state}
 
 
+# Only the trusted in-process controller may select the protected route.
+# Neither an argparse Namespace nor environment/config data can supply a client.
+LEGACY_LEASE_ACCESS = object()
+
+
+def _witness_error(exc):
+    return LeaseError({
+        'WITNESS_PENDING_RECOVERY_REQUIRED': 'lease_witness_pending',
+        'WITNESS_STATE_DRIFT': 'lease_witness_state_drift',
+        'WRITERS_SCOPE_DRIFT': 'lease_witness_scope_drift',
+        'WRITERS_SUPERVISOR_LEASE_REQUIRED': 'lease_witness_lease_required',
+    }.get(str(exc), 'lease_witness_unavailable'))
+
+
+def witnessed_call(conn, transition_client, method, **kwargs):
+    from nw_witnessed_transitions import WitnessedTransitions
+    if type(transition_client) is not WitnessedTransitions:
+        raise LeaseError('lease_witness_client_required')
+    try:
+        return getattr(transition_client, method)(conn, **kwargs)
+    except LeaseError:
+        raise
+    except Exception as exc:
+        raise _witness_error(exc) from None
+
+
+@contextmanager
+def lease_access(state, *, connect_legacy, protected_writers=LEGACY_LEASE_ACCESS):
+    """Use the already-bound broker client or the ordinary, unprotected CLI.
+
+    Explicit None is NOT legacy. Protected access must not create/repair the
+    registry or run schema migrations. The caller holds the actual Supervisor
+    lease throughout. OS exclusion of separately invoked legacy clients is
+    still required; this adapter alone cannot establish that boundary.
+    """
+    if protected_writers is LEGACY_LEASE_ACCESS:
+        yield connect_legacy(state), None
+        return
+    from nw_witnessed_writers import WitnessedWriters
+    from nw_witnessed_transitions import WitnessedTransitions
+    writers = protected_writers
+    if type(writers) is not WitnessedWriters:
+        raise LeaseError('lease_witness_client_required')
+    client = getattr(writers, '_client', None)
+    if type(client) is not WitnessedTransitions:
+        raise LeaseError('lease_witness_client_required')
+    with ExitStack() as stack:
+        try:
+            writers.require_bound(database=Path(state) / 'pipeline_registry.sqlite')
+            writers.require_lease()
+            # Reuse actual Ledger/claim observation and semantic replay before
+            # entering the canonical logical lease transition API.
+            writers.read()
+            if writers._client is not client:
+                raise LeaseError('lease_witness_client_drift')
+            conn = stack.enter_context(writers._connection())
+            writers.require_bound(database=Path(state) / 'pipeline_registry.sqlite')
+            writers.require_lease()
+            if writers._client is not client:
+                raise LeaseError('lease_witness_client_drift')
+        except LeaseError:
+            raise
+        except Exception as exc:
+            raise _witness_error(exc) from None
+        yield conn, client
+
+
+def _status_snapshot(conn, limit):
+    """Active and historical rows from one SQLite read snapshot."""
+    if type(limit) is not int or limit < 0 or limit > 10000:
+        raise LeaseError('lease_invalid_limit')
+    owned = not conn.in_transaction
+    if owned:
+        conn.execute('BEGIN')
+    try:
+        active = active_snapshot(conn)
+        rows = conn.execute('SELECT lease_id,owner,task_id,priority,state,acquired_at,expires_at,updated_at,metadata FROM llm_leases ORDER BY updated_at DESC LIMIT ?', (limit,)).fetchall()
+        items = []
+        for row in rows:
+            rec = dict(zip(_FIELDS, row))
+            try:
+                rec['metadata'] = json.loads(rec['metadata'])
+            except (TypeError, ValueError):
+                rec['metadata'] = {}
+            items.append(rec)
+        return active, items
+    finally:
+        if owned:
+            conn.execute('ROLLBACK')
+
+
 def command(conn, args, *, safe_id, runtime_snapshot, transition_client=None):
     """Canonical CLI adapter; explicit witnessed mode never falls back.
 
-    Default remains legacy compatibility until a separately protected broker
-    configures the independent endpoint and excludes legacy/direct writers.
-    A request or environment variable must not construct transition_client.
-    Status is informational, not an admission/dispatch permit.
+    The broker must supply the independently configured transition client and
+    exclude legacy/direct writers. Status is informational, not admission.
     """
     def witnessed(method, **kwargs):
-        from nw_witnessed_transitions import WitnessedTransitions
-        if type(transition_client) is not WitnessedTransitions:
-            raise LeaseError('lease_witness_client_required')
-        try:return getattr(transition_client,method)(conn,**kwargs)
-        except LeaseError:raise
-        except Exception as exc:
-            code = {'WITNESS_PENDING_RECOVERY_REQUIRED':'lease_witness_pending',
-                    'WITNESS_STATE_DRIFT':'lease_witness_state_drift'}.get(str(exc),'lease_witness_unavailable')
-            raise LeaseError(code) from None
+        return witnessed_call(conn, transition_client, method, **kwargs)
     try:
         if args.lease_action == 'status':
-            active = active_snapshot(conn) if transition_client is None else witnessed('active_snapshot')
             limit = int(args.limit)
-            if limit < 0 or limit > 10000:
-                raise LeaseError('lease_invalid_limit')
-            rows = conn.execute('SELECT lease_id,owner,task_id,priority,state,acquired_at,expires_at,updated_at,metadata FROM llm_leases ORDER BY updated_at DESC LIMIT ?', (limit,)).fetchall()
-            items = []
-            for row in rows:
-                rec = dict(zip(_FIELDS, row))
-                try:
-                    rec['metadata'] = json.loads(rec['metadata'])
-                except (TypeError, ValueError):
-                    rec['metadata'] = {}
-                items.append(rec)
+            active, items = (_status_snapshot(conn, limit) if transition_client is None else
+                             witnessed('status_snapshot', limit=limit))
             return {'ok': True, 'active': active, 'items': items, 'runtime': runtime_snapshot()}
         if args.lease_action == 'acquire':
             owner = safe_id(args.owner or 'operator')
