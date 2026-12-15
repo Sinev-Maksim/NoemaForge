@@ -221,6 +221,30 @@ def read_verified(path, *, pin, expected_checkpoint):
                 'status': 'MATCHES_SUPPLIED_CHECKPOINT_NOT_INDEPENDENT_ATTESTATION'}
 
 
+def read_frame_verified(path, *, pin, expected_checkpoint, sequence):
+    """Return one retained normalized proof only after full checkpoint replay.
+
+    This is a local authorized-caller API, not a discovery/share endpoint.
+    Raw original ledger/provider artifacts remain independently retained sources.
+    """
+    pin, expected = _frozen(pin), _frozen(expected_checkpoint)
+    validate_store_pin(pin)
+    _validate_checkpoint(expected)
+    require(integer(sequence) and sequence >= 1, 'NEC_STORE_SEQUENCE')
+    with _connection(path) as conn:
+        conn.execute('BEGIN')
+        chain, checkpoint, _ = _replay(conn, pin)
+        require(checkpoint == expected, 'NEC_STORE_CHECKPOINT_DRIFT')
+        require(sequence <= chain.sequence, 'NEC_STORE_SEQUENCE')
+        row = conn.execute('SELECT block,capture,domain_header,task_header FROM nec_frames WHERE seq=?',
+                           (sequence,)).fetchone()
+        require(row is not None, 'NEC_STORE_SEQUENCE')
+        block, capture, domain_header, task_header = map(parse_canonical, row)
+        return {'checkpoint': checkpoint, 'block': block, 'capture': capture,
+                'domain_header': domain_header, 'task_header': task_header,
+                'status': 'MATCHES_SUPPLIED_CHECKPOINT_NOT_INDEPENDENT_ATTESTATION'}
+
+
 def inspect_untrusted(path, *, pin):
     """Diagnostic only, e.g. after ambiguous commit; cannot establish freshness."""
     pin = _frozen(pin)
@@ -298,7 +322,22 @@ def append_from_supervisor(path, *, supervisor, **inputs):
     """
     from nw_continuous_supervisor import Supervisor, digest as ledger_digest
     require(type(supervisor) is Supervisor, 'NEC_NW_SUPERVISOR_TYPE')
-    with supervisor.ledger.lease():
-        rows = supervisor.ledger.read()
-        return append_from_rows(path, rows=rows, supervisor_state=supervisor._replay(rows),
-                                ledger_digest=ledger_digest, **inputs)
+    # Keep the new evidence store separate from the authoritative ledger root.
+    # This is lexical separation only; actual host protection is still pending.
+    path = _path(path)
+    ledger_root = Path(supervisor.ledger.root).resolve(strict=True)
+    store_root = path.parent
+    require(store_root != ledger_root and store_root not in ledger_root.parents and
+            ledger_root not in store_root.parents, 'NEC_STORE_LEDGER_ROOT_OVERLAP')
+    result = None
+    try:
+        with supervisor.ledger.lease():
+            rows = supervisor.ledger.read()
+            result = append_from_rows(path, rows=rows, supervisor_state=supervisor._replay(rows),
+                                      ledger_digest=ledger_digest, **inputs)
+    except Exception as exc:
+        if result is not None:
+            raise CommitUncertain('NEC_STORE_SOURCE_LEASE_EXIT_UNCERTAIN_NO_RETRY') from exc
+        raise
+    require(result is not None, 'NEC_STORE_SOURCE_LEASE_SUPPRESSED_FAILURE')
+    return result
