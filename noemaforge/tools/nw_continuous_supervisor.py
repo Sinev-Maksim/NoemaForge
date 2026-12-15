@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import socket
 import sys
+import threading
 import time
 import uuid
 
@@ -133,6 +134,15 @@ class Ledger:
         self.lock_path = self.root / 'supervisor.lock'
         self.heartbeat = self.root / 'heartbeat.json'
         require(not self.path.is_symlink(), 'LEDGER_SYMLINK_FORBIDDEN')
+        self._lease_owner = None
+        self._lease_faulted = False
+        self._lease_guard = threading.Lock()
+
+    def require_lease(self):
+        """Local lease ownership check, not an OS principal or writer-exclusion proof."""
+        require(not self._lease_faulted, 'LEDGER_LEASE_FAULTED')
+        require(self._lease_owner == (os.getpid(), threading.current_thread()),
+                'LEDGER_LEASE_REQUIRED')
 
     def read(self):
         if not self.path.exists():
@@ -174,8 +184,34 @@ class Ledger:
 
     @contextlib.contextmanager
     def lease(self):
-        with ExclusiveHostLease(self.lock_path):
-            yield
+        owner = (os.getpid(), threading.current_thread())
+        require(not self._lease_faulted, 'LEDGER_LEASE_FAULTED')
+        if not self._lease_guard.acquire(blocking=False):
+            raise RuntimeError('ANOTHER_SUPERVISOR_ACTIVE_OR_LOCK_UNAVAILABLE')
+        entered = False
+        body_error = None
+        body_finished = False
+        try:
+            require(not self._lease_faulted, 'LEDGER_LEASE_FAULTED')
+            with ExclusiveHostLease(self.lock_path):
+                entered = True
+                require(self._lease_owner is None, 'LEDGER_LEASE_CONFLICT')
+                self._lease_owner = owner
+                try:
+                    yield
+                    body_finished = True
+                except BaseException as exc:
+                    body_error = exc
+                    raise
+                finally:
+                    self._lease_owner = None
+            require(body_finished, 'LEDGER_LEASE_SUPPRESSED')
+        except BaseException as exc:
+            if entered and exc is not body_error:
+                self._lease_faulted = True
+            raise
+        finally:
+            self._lease_guard.release()
 
 
 def as_money(v):

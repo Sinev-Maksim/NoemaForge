@@ -163,15 +163,24 @@ class WriterTests(unittest.TestCase):
         self.code('WRITERS_SCOPE_DRIFT',self.w.require_bound,claim_root=self.root/'other')
         self.s.ledger=self.raw;self.code('WRITERS_UNAVAILABLE',self.w.read)
 
+    def test_attach_requires_actual_raw_lease(self):
+        self.s.ledger=self.raw
+        old=self.head()
+        self.code('LEDGER_LEASE_REQUIRED',writers.WitnessedWriters,supervisor=self.s,
+                  client=self.new_client(),claim_root=self.claims)
+        self.assertIs(self.s.ledger,self.raw);self.assertEqual(self.head(),old)
+
     def test_mismatched_collector_root_refused(self):
         self.s.ledger=self.raw
         other=self.root/'other';other.mkdir();(other/'not-a-claim').write_bytes(b'x')
-        self.code('WRITERS_CLAIM_SCOPE',writers.WitnessedWriters,supervisor=self.s,client=self.new_client(),claim_root=other)
+        with self.raw.lease():
+            self.code('WRITERS_CLAIM_SCOPE',writers.WitnessedWriters,supervisor=self.s,client=self.new_client(),claim_root=other)
         self.assertIs(self.s.ledger,self.raw);self.assertEqual(self.head().generation,0)
 
     def test_no_missing_ledger_initialization(self):
         self.s.ledger=self.raw;self.raw.path.unlink()
-        with self.assertRaises(FileNotFoundError):writers.WitnessedWriters(supervisor=self.s,client=self.new_client(),claim_root=self.claims)
+        with self.raw.lease(), self.assertRaises(FileNotFoundError):
+            writers.WitnessedWriters(supervisor=self.s,client=self.new_client(),claim_root=self.claims)
         self.assertFalse(self.raw.path.exists());self.assertEqual(self.head().generation,0)
 
     def test_claim_actual_writer_and_guard_before_commit(self):

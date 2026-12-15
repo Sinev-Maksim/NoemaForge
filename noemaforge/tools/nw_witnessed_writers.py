@@ -82,12 +82,13 @@ class WitnessedWriters:
     """
     def __init__(self, *, supervisor, client, claim_root):
         from nw_continuous_supervisor import Supervisor, Ledger
-        from nw_native_cli_round_driver import _plain
         need(type(supervisor) is Supervisor and type(supervisor.ledger) is Ledger,
              'WRITERS_SUPERVISOR_REQUIRED')
         need(type(client) is transitions.WitnessedTransitions,'WRITERS_CLIENT_REQUIRED')
         root = Path(claim_root)
         raw = supervisor.ledger
+        raw.require_lease()
+        from nw_native_cli_round_driver import _plain
         _plain(raw.root,directory=True);_plain(raw.path);_plain(root,directory=True)
         need(root.resolve() == root and raw.root.resolve() == raw.root and
              _separate(root,raw.root) and _separate(root,client._database.parent) and
@@ -104,13 +105,14 @@ class WitnessedWriters:
                 self._rows(before)
                 self._claims(before)
             client._locked(check)
+        raw.require_lease()
         supervisor.ledger = self._view
 
     def require_bound(self, *, supervisor=None, database=None, claim_root=None, ledger_root=None):
         need(self._supervisor.ledger is self._view and self._view._writers is self and
              self._view.root == self._raw.root and self._view.path == self._raw.path and
              self._view.lock_path == self._raw.lock_path and self._view.heartbeat == self._raw.heartbeat and
-             not self._client._faulted,'WRITERS_UNAVAILABLE')
+             not self._raw._lease_faulted and not self._client._faulted,'WRITERS_UNAVAILABLE')
         need((supervisor is None or supervisor is self._supervisor) and
              (database is None or Path(database) == self._client._database) and
              (claim_root is None or Path(claim_root) == self.claim_root) and
@@ -119,6 +121,7 @@ class WitnessedWriters:
     def require_lease(self):
         self.require_bound()
         need(self._lease_owner == threading.get_ident(),'WRITERS_SUPERVISOR_LEASE_REQUIRED')
+        self._raw.require_lease()
 
     def _connect(self):
         conn = sqlite3.connect(self._client._database.as_uri()+'?mode=rw',uri=True,timeout=5)
