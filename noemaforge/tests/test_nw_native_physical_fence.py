@@ -153,6 +153,8 @@ class AuthorityFenceTests(unittest.TestCase):
         def close():self.order.append('witness_close');self.assertEqual(self.head(),f.BOUND)
         self.witness.close.side_effect=close
         with ExitStack() as stack:
+            # Test-only lower-layer fixture; admission is tested separately.
+            stack.enter_context(mock.patch('nw_production_composition.require_live_authority'))
             stack.enter_context(mock.patch.object(h,'LaunchPlan',Plan))
             stack.enter_context(mock.patch.object(h,'build_plan',return_value=p))
             stack.enter_context(mock.patch.object(h,'PreparedWindowsBinding',SimpleNamespace))

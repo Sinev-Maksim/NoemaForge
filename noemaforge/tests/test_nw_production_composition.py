@@ -53,6 +53,34 @@ class CompositionTests(unittest.TestCase):
             c.require_live_composition(self.authority,self.engine,supervisor=self.supervisor)
         self.assertFalse(self.attestor.mock_calls);self.loader.assert_not_called()
 
+    def test_direct_authority_acquire_cannot_bypass_composition(self):
+        # Even with a synthetic enabled policy and complete static pins, the
+        # direct entry point must refuse before grant/attestor or plan parsing.
+        for auth, code in (
+                (self.authority, 'LAB_PRODUCTION_INTEGRITY_CORE_REQUIRED'),
+                (a.NativeHostAuthority(self.supervisor, trusted_key=b'x'*32,
+                     load_grant=self.loader, attestor=self.attestor,
+                     claim_root=self.claim.directory),
+                 'LAB_PRODUCTION_PROTECTED_AUTHORITY_REQUIRED')):
+            with self.subTest(code=code), self.assertRaisesRegex(ValueError, '^'+code+'$'):
+                with auth.acquire(plan=None, reservation={}, grant={}, workspace=None, output_dir=None):
+                    self.fail('unexpected authority lease')
+            self.assertFalse(auth._lock.locked())
+            self.assertIsNone(auth._active)
+        self.loader.assert_not_called()
+        self.assertFalse(self.attestor.mock_calls)
+
+    def test_direct_disabled_policy_remains_first_gate(self):
+        with patch.object(self.supervisor, 'state', return_value={'policy': dict(POLICY, provider_execution_enabled=False)}), \
+                patch.object(c, 'require_live_authority') as gate, \
+                self.assertRaisesRegex(ValueError, '^PROVIDER_DISPATCH_POLICY_DISABLED$'):
+            with self.authority.acquire(plan=None, reservation={}, grant={}, workspace=None, output_dir=None):
+                self.fail('unexpected authority lease')
+        gate.assert_not_called()
+        self.loader.assert_not_called()
+        self.assertFalse(self.attestor.mock_calls)
+        self.assertFalse(self.authority._lock.locked())
+
     def test_every_mandatory_pin(self):
         for field in ('_protected_key','_physical_lease','_protected_db_pin','_protected_claim_pin','_protected_artifact_pins'):
             with self.subTest(field=field),patch.object(self.authority,field,None),self.assertRaisesRegex(ValueError,'LAB_PRODUCTION_PROTECTED_PINS_REQUIRED'):

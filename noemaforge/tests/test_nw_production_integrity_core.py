@@ -2,6 +2,7 @@
 from pathlib import Path
 from dataclasses import replace
 import sys
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -20,6 +21,9 @@ class ProductionIntegrityCoreTests(unittest.TestCase):
         fixture.WriterTests.setUp(self)
         self.authority = object.__new__(authority.NativeHostAuthority)
         self.authority.s = self.s
+        self.authority._lock = threading.Lock()
+        self.authority._native_job_faulted = False
+        self.authority._active = None
         self.authority._witnessed_writers = self.w
         self.authority._physical_lease = PhysicalLeasePin(str(self.path), 'lease-1', 'broker', 'task')
         self.authority.claim_root = self.claims
@@ -52,6 +56,34 @@ class ProductionIntegrityCoreTests(unittest.TestCase):
             read.assert_called_once_with()
         self.assertEqual(self.head(), before)
         self.assertEqual(self.raw.path.read_bytes(), b'')
+
+    def test_direct_clean_core_refuses_before_host_callbacks(self):
+        before = self.head()
+        with patch.dict(fixture.sup.POLICY, provider_execution_enabled=True,
+                        trusted_native_adapter_attested=True), self.s.ledger.lease(), \
+                self.assertRaisesRegex(ValueError, '^LAB_ACTUAL_HOST_ATTESTOR_UNAVAILABLE$'):
+            with self.authority.acquire(plan=None, reservation={}, grant={}, workspace=None, output_dir=None):
+                self.fail('unexpected authority lease')
+        self.assertEqual(self.head(), before)
+        self.assertEqual(self.raw.path.read_bytes(), b'')
+        self.assertFalse(self.authority._lock.locked())
+        self.authority.load_grant.assert_not_called()
+        self.assertFalse(self.authority.attestor.mock_calls)
+
+    def test_direct_pending_core_refuses_without_mutation(self):
+        self.endpoint.prepare(current=self.observe().digest, generation=self.head().generation,
+                              operation_id='pending-direct-admission')
+        before = self.head()
+        with patch.dict(fixture.sup.POLICY, provider_execution_enabled=True,
+                        trusted_native_adapter_attested=True), self.s.ledger.lease(), \
+                self.assertRaisesRegex(ValueError, '^WITNESS_PENDING_RECOVERY_REQUIRED$'):
+            with self.authority.acquire(plan=None, reservation={}, grant={}, workspace=None, output_dir=None):
+                self.fail('unexpected authority lease')
+        self.assertEqual(self.head(), before)
+        self.assertTrue(self.client._faulted)
+        self.assertFalse(self.authority._lock.locked())
+        self.authority.load_grant.assert_not_called()
+        self.assertFalse(self.authority.attestor.mock_calls)
 
     def test_missing_and_fake_core(self):
         for value in (None, object(), Mock(spec=type(self.w))):

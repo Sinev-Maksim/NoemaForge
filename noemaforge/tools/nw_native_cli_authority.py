@@ -153,6 +153,10 @@ class NativeHostAuthority:
             policy = self.s.state()['policy']
             require(policy['provider_execution_enabled'] is True and policy['trusted_native_adapter_attested'] is True and
                     policy['native_nf_model_calls_authorized'] == 0, 'PROVIDER_DISPATCH_POLICY_DISABLED')
+            # Direct callers must pass the same fail-closed boundary as the
+            # transport and engine, before loading a grant or touching host state.
+            from nw_production_composition import require_live_authority
+            require_live_authority(self, supervisor=self.s)
             require(type(plan) is LaunchPlan and plan.call_id == reservation['id'], 'LAB_AUTHORITY_PLAN_SCOPE')
             # The launcher must use the exact fixed plan; a custom argv cannot
             # be smuggled in via a manually constructed LaunchPlan.

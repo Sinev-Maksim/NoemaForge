@@ -1,5 +1,6 @@
 """Synthetic OS attestor and owner approval tests; no real grant, key or process."""
 import contextlib
+from unittest.mock import patch
 from dataclasses import replace
 import hashlib
 import hmac
@@ -47,7 +48,13 @@ class AuthorityTests(unittest.TestCase):
             def verify_suspended_process(self,facts,**kw):outer.events.append('actual_process_fixture')
         self.attestor=Attestor();self.a=NativeHostAuthority(self.s,trusted_key=self.key,load_grant=lambda _:self.envelope,attestor=self.attestor,claim_root=self.claims)
         self.work=r'C:\NW\work';self.out=r'C:\NW\out'
-    def lease(self,plan=None):return self.a.acquire(plan=plan or self.plan,reservation=self.res,grant=self.g,workspace=self.work,output_dir=self.out)
+    @contextlib.contextmanager
+    def lease(self,plan=None):
+        # Lower-layer fixture only; the real production admission is covered
+        # by independent negative tests, never bypassed by a runtime flag.
+        with patch('nw_production_composition.require_live_authority'):
+            with self.a.acquire(plan=plan or self.plan,reservation=self.res,grant=self.g,workspace=self.work,output_dir=self.out) as lease:
+                yield lease
     def before_resume(self,l):
         for phase in PHASES[:2]:self.a.check(l,plan=self.plan,phase=phase)
         b=self.a.windows_binding(l,plan=self.plan,cwd=self.work,output_dir=self.out)

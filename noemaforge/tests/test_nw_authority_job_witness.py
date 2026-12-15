@@ -198,6 +198,8 @@ class AuthorityJobTests(unittest.TestCase):
         self.attestor.acquire.side_effect=host
         self.witness.close.side_effect=lambda:order.append('witness_close')
         with ExitStack() as stack:
+            # Test-only lower-layer fixture; admission is tested separately.
+            stack.enter_context(mock.patch('nw_production_composition.require_live_authority'))
             stack.enter_context(mock.patch.object(a,'LaunchPlan',Plan))
             stack.enter_context(mock.patch.object(a,'build_plan',return_value=plan))
             stack.enter_context(mock.patch.object(a,'PreparedWindowsBinding',SimpleNamespace))
