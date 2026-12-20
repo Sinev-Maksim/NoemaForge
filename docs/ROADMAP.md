@@ -126,6 +126,32 @@ rather than as one big-bang release.
 
 ## Cross-cutting tracks
 
+### Reusable tools and project knowledge
+
+Planned 2026-12-20. These are dependency stages without a release commitment.
+[Implementation and acceptance](../noemaforge/docs/TODO.md#reusable-tools-and-project-knowledge)
+extend ToolProxy, the adapter registry, context handoff and AAT.
+
+1. **P0 — Make tools reusable.** Discover an existing capability before
+   generating code. Give people and agents the same validated operations.
+   Supply a minimal global usage guideline plus a separately versioned project
+   profile on first use. Exit when a fresh agent can discover and operate a
+   generated tool through the framework, preserve human edits and switch
+   scopes without carrying over instructions or data.
+2. **P1 — Trace decisions and changes.** Link design decisions to dependent
+   artifacts, implementations and checks. Support reviewable revisions,
+   previews and budget checkpoints. Exit when a proposed edit identifies
+   affected dependencies, exposes unresolved assumptions and can be verified
+   or rejected without changing the approved baseline.
+3. **P1 — Verify portability.** Extend migration planning with source and
+   target adapters for languages, runtimes, engines and data formats. Exit
+   when a repeatable comparison identifies preserved behavior, discrepancies
+   and unverified areas, and an isolated rollback restores the baseline.
+4. **P1 to P2 — Optimize usage.** Compare compact instructions against a
+   frozen baseline on unseen tasks. Introduce model-specific variants only
+   after measuring benefit across scopes. Reject regressions in correctness,
+   authorization, isolation or recoverability regardless of token savings.
+
 ### Artifact-driven acceptance (AAT) suite
 
 Spec: [`noemaforge/docs/quality/AAT_SUITE.md`](../noemaforge/docs/quality/AAT_SUITE.md).

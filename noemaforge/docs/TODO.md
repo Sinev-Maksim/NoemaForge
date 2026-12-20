@@ -389,9 +389,107 @@ rest duplicated this roadmap, the Hermes skill track, or existing primitives
 
 - [ ] **Formal release process.** _(M · sonnet — formalise `noema release` pack/attest/sign/verify + `publish-evidence.yml`)_
 - [ ] **Stable/LTS channel.** _(L · opus — new; current `release.json` channel is pre-alpha)_
-- [ ] **Migration framework.** _(L · opus — new, generalised from `noema upgrade`)_
+- [ ] **Migration framework.** _(L · opus — generalised from `noema upgrade`)_ See [MIG-01 through MIG-03](#reusable-tools-and-project-knowledge) for adapter and evidence requirements.
 - [ ] **Upgrade rollback support.** _(M · sonnet — extend `noema upgrade --verify-only` + rollback artifacts)_
 - [ ] **Automated UAT suite.** _(L · opus — largely the AAT track + the U-004 all-pipeline test/demo mode; cross-ref the AAT cross-cutting task)_
+
+## Reusable tools and project knowledge
+
+[Roadmap](../../docs/ROADMAP.md#reusable-tools-and-project-knowledge) · 2026-12-20.
+Open work. Use synthetic fixtures with independent scopes A and B. Record
+versions, inputs, expected and actual outcomes, diffs and evidence in AAT.
+Keep live-model and host checks pending until separately authorized and run.
+
+### P0 — Framework and independent use
+
+- [ ] **TIP-01 · Specify the interaction protocol.** _(L · opus)_ Map existing
+  registry, MCP and ToolProxy operations first. Version the contract for
+  discovery, schema lookup, inspection, validation, preview, execution,
+  verification and optional undo. Bind call ID, scope, tool version, arguments
+  and expected revision to results, artifact references and typed errors.
+  Test unsupported operations, denied access and unknown write outcomes.
+  Reconcile by call ID before retrying a write. Enforce permissions at runtime.
+- [ ] **TIP-02 · Split the usage guideline.** _(M · sonnet)_ After TIP-01,
+  version the global purpose, inputs, operation order, side effects, recovery
+  and success checks independently of project vocabulary, schema bindings,
+  units, constraints and examples. Allow explicit empty profiles for generic
+  use. Block incompatible or missing required bindings. Test that local rules
+  cannot grant rights or override global invariants.
+- [ ] **TIP-03 · Deliver minimal context.** _(L · opus)_ After TIP-02, send
+  both applicable layers at first use per agent context. Load operation details
+  on demand and fetch mutable state separately. Key retained instructions by
+  context, tool, protocol and guideline versions plus project, branch, mode,
+  profile revision and access scope for the local layer. Test repeated calls,
+  upgrades, permission changes, handoff, compaction and A → B → A. Reload
+  missing layers only. Start clean if prior scope data cannot be isolated.
+- [ ] **TIP-04 · Discover capabilities.** _(M · sonnet)_ After TIP-01,
+  expose short permission-filtered descriptions and fetch full schemas only
+  for selected operations. Verify that hidden tools and examples stay hidden.
+- [ ] **TIP-06 · Share execution semantics.** _(L · opus)_ After TIP-01,
+  route UI and agent edits through one validation and execution path. Compare
+  resulting diffs for identical authorized input. Inject a concurrent human
+  edit, reject the stale revision, reread and preview again without overwriting
+  unrelated fields. Declare irreversible operations before execution.
+- [ ] **TIP-07 · Reuse before generation.** _(L · opus)_ After TIP-04 and
+  TIP-06, select a compatible registered tool or document the capability gap.
+  For a gap, build an editable tool in the lab with a manifest, both guidance
+  layers, tests and a human interface. Stage privately for TIP-05. Require
+  existing approval gates for promotion. Repeating a covered task must reuse
+  the tool without regenerating code.
+- [ ] **TIP-05 · Run blind acceptance.** _(L · opus)_ After TIP-03 and TIP-07,
+  give an independent agent only the goal and framework access. Withhold
+  source, author history and bespoke hints. Require discovery, creation,
+  modification, error recovery and verified results through the framework.
+  Repeat with a different model when available. Fail on bypass, lost edits
+  or scope leakage. Distinguish fixture checks from live agent evidence.
+
+### P1 — Knowledge, artifacts and verification
+
+- [ ] **KN-01 · Navigate design decisions.** _(L · opus)_ Extend retrieval
+  and the knowledge graph with source, author, scope, revision, status and
+  supersession links. Distinguish approved rules, historical alternatives,
+  proposals, observed behavior and open questions. Test conflicting sources
+  and equal numeric values attached to unrelated entities. Cite each result.
+- [ ] **KN-02 · Review proposed changes.** _(L · opus)_ After KN-01, trace
+  rules to dependent artifacts, code and tests. Return a proposed diff with
+  dependency paths, missing evidence and unresolved conflicts. Detect a
+  circular prerequisite and an unreachable state using reproducible checks.
+  Verify rejection leaves the approved baseline unchanged.
+- [ ] **ART-01 · Review artifact revisions.** _(M · sonnet)_ Track parents,
+  annotations, ratings, pinned properties and approvals per revision.
+  Preview before expensive steps, expose estimated and actual spend, pause
+  at budget or approval limits and resume from the accepted revision.
+  Test cancellation, partial correction and restoration without duplicate work.
+- [ ] **EVAL-01 · Check behavior with repeatable scenarios.** _(L · opus)_
+  Link design constraints to deterministic calculations, simulations and
+  automated interaction traces. Record parameters, seed, actions, versions
+  and first divergence. Reproduce a seeded defect and flag missing coverage.
+  Keep subjective judgments separate from measured outcomes.
+- [ ] **MIG-01 · Plan portable transformations.** _(L · opus)_ Inventory
+  dependencies and source behavior. Define adapter contracts, mappings,
+  unsupported features and rollback boundaries. Exercise a language pair
+  and an engine pair on isolated fixtures before claiming coverage.
+- [ ] **MIG-02 · Compare behavior.** _(L · opus)_ After MIG-01 and EVAL-01,
+  run baseline and target against the same cases and declared tolerances.
+  Include a deliberate mismatch, an unavailable check and a rollback drill.
+  Preserve source state and publish the first divergence in the local report.
+- [ ] **MIG-03 · Report migration evidence.** _(M · sonnet)_ After MIG-02,
+  record transformation method separately from verification verdict for
+  each feature. Link tests and evidence, list losses, approved approximations
+  and manual work. Fail acceptance for unverified required behavior.
+- [ ] **TIP-08 · Optimize each layer independently.** _(L · opus)_ After
+  TIP-05, classify failures by tool, global guidance, profile, state or model.
+  Compare first-call and task success, retries, help requests, tokens, billed
+  cost when available and latency on held-out tasks. Recheck all scopes for
+  global edits and neighbor isolation for profile edits. Keep separate rollback
+  versions. Never promote private examples into global instructions.
+
+### P2 — Model adaptation
+
+- [ ] **TIP-09 · Select guidance by measured performance.** _(M · sonnet)_
+  After TIP-08, benchmark compact, standard and expanded variants under
+  identical permissions and tasks. Retain the standard fallback. Reject
+  variants that violate safety checks or lower verified task success.
 
 ## Loop-Aware Role Runtime + Evolver (strategic increment, added 2026-06-18)
 
