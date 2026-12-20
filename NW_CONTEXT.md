@@ -43,7 +43,7 @@
 
 | Слой | Состояние и evidence |
 |---|---|
-| NEC-02 / канал | Windows 11 scratch 5/5, Witness fixture 6/6. Подготовлен отдельный тест Named Pipe и отказа при совпадении SID. WINDOWS_NATIVE_PENDING / LIVE_BLOCKED. |
+| NEC-02 / канал | Windows 11 scratch 5/5, Witness fixture 6/6. Isolation R1 4/5 INCOMPLETE на дескрипторе. Проверка SID не достигнута. R2 готов к проверке. WINDOWS_NATIVE_PENDING / LIVE_BLOCKED. |
 | NEC-02 / 2026-12-20 | Восстановлены исходники варианта A (Independent Reader), включая оба guard и collector. LOCAL_POLICY_AND_COLLECTOR_CANDIDATE / WINDOWS_NATIVE_PENDING / LIVE_BLOCKED. См. §7. Отдельный контур от NWEV21. |
 | Основной NF checkout пользователя | Dirty, не трогать; на Windows существует отдельная клонированная лабораторная копия. |
 | База лаборатории NF | `release/0.33.0-dev` @ `ab12cb61959066fe3f5b7ad12360e497441fabd1`. Это **approved exact SHA только для EXTERNAL_OPERATOR_LAB**, не production integration approval. |
@@ -197,7 +197,9 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 - После lost_prepare и false_state аренды нет, после before_commit аренда активна. Во всех трёх случаях поколение 0, pending=true, требуется отдельное восстановление. После lost_commit поколение 1, аренда активна, pending=false. Штатный цикл и отклонение повторного ID завершились поколением 2 с освобождённой арендой. Это проверка распознавания состояния без автоматического исправления журнала.
 - 20 декабря после `538907d307c3eb6231207727e72acf9062547937` подготовлен диагностический пакет `NEC02-Windows-Isolation-20261220.zip`, SHA-256 `724776cce974decdd8d90229234ab35a1b5f5aaca4df3a4c0172448f26d659d5`. SHA-256 манифеста `f87dedae98e4905f85b11d0feef55854d1090079fb1a91f16c39e03918831c36`. Git blob check.py `456b99b7c3b9df01ba40c664961d5d423971ac82`, probe.py `eede871e8c69f0ec4923f3dab8db895304bf7d0d`. Восемь исходных модулей без изменений. Ветка документации хранит описание.
 - VERIFIED_OFFLINE_ARTIFACT — Linux Python 3.12 и 3.13, 10/10 тестов логики с имитацией транспорта. Из ZIP получен LINUX_POLICY_ONLY, 12 ожидаемых отказов. Парные режимы на Linux вернули WINDOWS_REQUIRED, подмена модуля — PACKAGE_CHANGED. Нативные проверки Windows не выполнялись.
-- Ближайшая сверка — NEC02-Isolation-single-*.json из RUN_ISOLATION.cmd. Ожидается WINDOWS_SAME_SID_REJECTION_PASS. Отдельно проверить обычный токен, AccessCheck на дескрипторах в памяти (2 разрешения и 16 отказов), контрольный обмен по локальному каналу владельца и отказ процессу с тем же SID до RPC. В этом режиме второй SID синтетический.
+- VERIFIED_OPERATOR_OUTPUT от 20 декабря 2026 года, 20:13:03 UTC, Windows 11 x64, Python 3.14.7. SHA-256 отчёта `6ee11808f5e6e8847a4ce39a1cb251f4fa91fa74ffe7ffdf0234ab68301aa57e`, манифест R1 совпал. INCOMPLETE 4/5. Политика 12 отказов, токен, AccessCheck в памяти (2 разрешения, 16 отказов) и owner_only_echo (4 сообщения) прошли. same_sid_pipe остановлен на descriptor до подключения. Наблюдались 0x9814, три ACE и ожидаемая метка. Полное совпадение DACL и владельца по R1 установить нельзя.
+- Ранее проверялось только 0x9014. Отличие 0x0800 соответствует [SE_SACL_AUTO_INHERITED](https://learn.microsoft.com/en-us/windows/win32/secauthz/security-descriptor-control). В автономном кандидате R2 разрешены ровно две формы при проверке точных владельца, DACL и MIC. Отказ по SID выделен в WITNESS_PIPE_PRINCIPAL_MISMATCH. VERIFIED_OFFLINE_ARTIFACT — Linux Python 3.12/3.13, 10/10 тестов логики, перебраны 65536 значений control, 192 изменения битов прав отклонены. В Windows исправление ещё не проверено.
+- `NEC02-Windows-Isolation-R2-20261220.zip`, SHA-256 `1322a2eb8e76787e8585eb6fbca78f623736130256a134e7aa85d990d07fdfeb`, манифест `2bfb394de7867418103b2e065aaa9755c44533b37693b5991c0da9b55ec6eaff`. Git blob локального кандидата nw_witness_local.py `90c3d0d7b5be0082fe5d0a6089f425d5d88f114d`, nw_witness_pipe.py `b9ea21a9b47c5d915359d393178258418821712a`. Ближайшая сверка — NEC02-Isolation-R2-single-*.json из RUN_ISOLATION.cmd. Проверить WINDOWS_SAME_SID_RETEST_PASS, точный дескриптор, фактическое совпадение SID и отказ до RPC. AccessCheck и echo не повторять.
 - Дополнительная проверка только при наличии двух обычных пользователей в одном сеансе — получить оба отчёта broker/witness с совпадающими pair_tag и манифестом, не собирать коды сопряжения. Тестовые сообщения не удостоверяют производственную авторизацию. Разные SID рабочего контура, эффективные NTFS DACL/MIC, VFS/SHM, непрерывная блокировка и восстановление незавершённых операций остаются PENDING. Live и release BLOCKED. Изменения рабочего хоста не разрешены.
 
 ### NWEV-INFRA-01 (идёт)
@@ -282,6 +284,7 @@ Read-only contract/review probe `NWEV21_INFRA01_Probe.py` (v0.1) подгото�
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-12-20 | Windows Isolation R1 4/5. R2 учитывает 0x9814 и различает причины отказа. | §7, проверка SID PENDING. Project Sources NOT_PERSISTED до восстановления доступа. |
 | 2026-12-20 | Подготовлена проверка изоляции Named Pipe для одного пользователя и дополнительная парная проверка. | §7. Windows PENDING. Project Sources NOT_PERSISTED до восстановления доступа. |
 | 2026-12-20 | Сверены шесть результатов интеграционной проверки Witness на Windows и контрольная сумма манифеста. | VERIFIED_OPERATOR_OUTPUT 6/6, §7. Project Sources NOT_PERSISTED до восстановления доступа. |
 | 2026-12-20 | Интеграционный пакет Witness с перезапуском службы готов к проверке. | §7, Linux 6/6 на двух версиях Python. Project Sources NOT_PERSISTED до восстановления доступа. |
