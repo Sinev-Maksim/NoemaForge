@@ -43,7 +43,7 @@
 
 | Слой | Состояние и evidence |
 |---|---|
-| NEC-02 / канал | Windows 11 scratch 5/5 подтверждён. Следующий пакет Witness RPC и переходов аренды готов к проверке. Linux 6/6 на двух версиях Python. WINDOWS_NATIVE_PENDING / LIVE_BLOCKED. |
+| NEC-02 / канал | Windows 11 x64 — WINDOWS_SCRATCH_PASS 5/5 и WINDOWS_WITNESS_FIXTURE_PASS 6/6. Отдельный процесс, одна учётная запись, тестовый канал. WINDOWS_NATIVE_PENDING / LIVE_BLOCKED. |
 | NEC-02 / 2026-12-20 | Восстановлены исходники варианта A (Independent Reader), включая оба guard и collector. LOCAL_POLICY_AND_COLLECTOR_CANDIDATE / WINDOWS_NATIVE_PENDING / LIVE_BLOCKED. См. §7. Отдельный контур от NWEV21. |
 | Основной NF checkout пользователя | Dirty, не трогать; на Windows существует отдельная клонированная лабораторная копия. |
 | База лаборатории NF | `release/0.33.0-dev` @ `ab12cb61959066fe3f5b7ad12360e497441fabd1`. Это **approved exact SHA только для EXTERNAL_OPERATOR_LAB**, не production integration approval. |
@@ -193,7 +193,9 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 - Подтверждены проверка манифеста, совпадение идентификаторов основной базы и WAL отдельного тестового соединения, отказ второго открытия файла при deny-share и успех после освобождения, остановка Job Object с двумя процессами до нуля активных и очистка временной папки. Синтетическая запись PENDING сохранилась, quick_check=ok. В тесте один SID, SHM проверен только по метаданным. В отчёте нет аттестации рабочей службы или реального PREPARE.
 - 20 декабря после `ad14f04ddc90d59b6e4f91a1c83b41b595427e57` подготовлен отдельный `NEC02-Witness-Integration-20261220.zip`, SHA-256 `bb6996f0856f79e8f0c5d89a2fb4100f6a1fff418729bd1f6c570b88ed0b997a`, SHA-256 манифеста `738ba5cc8d535b106763415974a978de5ced19030f67194c955b0af3974681cc`, Git blob check.py `b83e15300a805a6d04291062a272e988aafeafc5`. Включены 6 исходных модулей без изменений. Ветка документации содержит только контекст.
 - VERIFIED_OFFLINE_ARTIFACT — из распакованного архива Linux Python 3.12.16 и 3.13.5 по 6/6. Реальные WitnessService, WitnessedTransitions, журнал и снимки SQLite, синтетические данные, отдельный процесс через multiprocessing.Pipe под одной учётной записью. Проверены получение и освобождение аренды, потеря ответа PREPARE, остановка до обработки COMMIT, потеря ответа COMMIT, ложное состояние и повтор использованного ID. После перезапуска ожидаются 5/2/2/3/2/5 событий. Неподтверждённый PREPARE блокирует продолжение. Принятый COMMIT переживает потерю ответа. Повреждение модуля даёт PACKAGE_CHANGED. PRAGMA quick_check выполняется отдельно, поскольку на проверочной базе оно добавило temp в database_list и нарушило требование единственной main.
-- Следующая сверка — NEC02-Witness-*.json после RUN_WITNESS.cmd на Windows. Ожидается WINDOWS_WITNESS_FIXTURE_PASS. Для lost_prepare, before_commit и false_state обязательно pending=true. Остаются PENDING привязка VFS к реальным дескрипторам, SHM, раздельные SID, DACL/MIC, непрерывное исключение других писателей, Windows Named Pipe и восстановление незавершённых операций. Live и release BLOCKED. Изменения рабочего хоста не разрешены.
+- VERIFIED_OPERATOR_OUTPUT от 20 декабря 2026, 18:42:31 UTC — NEC-02-witness/1, SHA-256 исходного отчёта `9b31ba6af5dc3972c824f6f4defd9376fab355f69c0bc4a60efe02038ae3c54b`. Windows 11 x64, Python 3.14.7, SQLite 3.50.4. SHA-256 манифеста совпал с пакетом из `f55846abf85fecb54637def27cc327f1bd6817e8`. WINDOWS_WITNESS_FIXTURE_PASS 6/6, очистка PASS. Все шесть перезапусков и проверки метаданных прошли. Количество событий 5/2/2/3/2/5, вызовов RPC до перезапуска 10/3/4/4/2/11. Повторять тест без изменения условий не требуется.
+- После lost_prepare и false_state аренды нет, после before_commit аренда активна. Во всех трёх случаях поколение 0, pending=true, требуется отдельное восстановление. После lost_commit поколение 1, аренда активна, pending=false. Штатный цикл и отклонение повторного ID завершились поколением 2 с освобождённой арендой. Это проверка распознавания состояния без автоматического исправления журнала.
+- Следующий шаг — подготовить проверку изоляции Broker и Witness на Windows через целевой Named Pipe с разными SID и DACL/MIC. Остаются PENDING привязка VFS к рабочему соединению и SHM, непрерывное исключение других писателей и процедура восстановления незавершённых операций. Тест использовал private_fixture_pipe. Live и release BLOCKED. Изменения рабочего хоста не разрешены.
 
 ### NWEV-INFRA-01 (идёт)
 
@@ -277,6 +279,7 @@ Read-only contract/review probe `NWEV21_INFRA01_Probe.py` (v0.1) подгото�
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-12-20 | Сверены шесть результатов интеграционной проверки Witness на Windows и контрольная сумма манифеста. | VERIFIED_OPERATOR_OUTPUT 6/6, §7. Project Sources NOT_PERSISTED до восстановления доступа. |
 | 2026-12-20 | Интеграционный пакет Witness с перезапуском службы готов к проверке. | §7, Linux 6/6 на двух версиях Python. Project Sources NOT_PERSISTED до восстановления доступа. |
 | 2026-12-20 | Получен и проверен результат автономного теста Windows 11 x64. | VERIFIED_OPERATOR_OUTPUT, WINDOWS_SCRATCH_PASS 5/5, §7. Project Sources NOT_PERSISTED до восстановления доступа. |
 | 2026-12-20 | Подготовлена автономная проверка Windows для владельца. | §7, Linux 3.12/3.13, Windows PENDING. Project Sources NOT_PERSISTED до восстановления доступа. |
