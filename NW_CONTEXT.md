@@ -1,5 +1,7 @@
 # NW_CONTEXT — Night Watch × NoemaForge
 
+> **ПАУЗА с 2026-12-21 по указанию владельца.** Идёт миграция NoemaForge в приватный репозиторий. До новых инструкций остановить разработку Night Watch/NWEV. Не запускать циклы, R3, PAIR, cloud calls, merge или release. Завершение миграции само по себе работу не возобновляет.
+
 > **Назначение:** накопительный, проверяемый контекст части NoemaForge, связанной с Night Watch (NW), его автономным циклом разработки (NWEV), интеграцией с NF и текущими ограничениями. Читать перед продолжением работ по NW.  
 > **Последняя содержательная сверка:** 2026-12-21 (NEC-02, остальные статусы на 2026-11-23). **Статус документа:** working context / не release-evidence и не замена канонических NF-политик.  
 > **Область:** NoemaForge / Night Watch. **Видимость:** репозиторий GitHub публичный; не помещать в этот документ приватные логи, секреты, персональные данные, содержимое локальных закрытых каталогов и непроверенные утверждения.
@@ -43,7 +45,7 @@
 
 | Слой | Состояние и evidence |
 |---|---|
-| NEC-02 / канал | Windows 11 scratch 5/5, Witness fixture 6/6. Isolation R2 INCOMPLETE. Дескриптор, PID и сеанс подтверждены. Причина отказа authenticate неизвестна. R3 готов к одиночной проверке. WINDOWS_NATIVE_PENDING / LIVE_BLOCKED. |
+| NEC-02 / канал | Windows 11 scratch 5/5, Witness fixture 6/6. Isolation R2 INCOMPLETE. Дескриптор, PID и сеанс подтверждены. Причина отказа authenticate неизвестна. R3 сохранён. Проверка приостановлена. WINDOWS_NATIVE_PENDING / LIVE_BLOCKED. |
 | NEC-02 / 2026-12-20 | Восстановлены исходники варианта A (Independent Reader), включая оба guard и collector. LOCAL_POLICY_AND_COLLECTOR_CANDIDATE / WINDOWS_NATIVE_PENDING / LIVE_BLOCKED. См. §7. Отдельный контур от NWEV21. |
 | Основной NF checkout пользователя | Dirty, не трогать; на Windows существует отдельная клонированная лабораторная копия. |
 | База лаборатории NF | `release/0.33.0-dev` @ `ab12cb61959066fe3f5b7ad12360e497441fabd1`. Это **approved exact SHA только для EXTERNAL_OPERATOR_LAB**, не production integration approval. |
@@ -202,7 +204,7 @@ Run `NWEVX-20261115T145907-9bcd6f2eb0`; `NINE_COMPLETED_CHECKPOINTED`; **9/9 dis
 - `NEC02-Windows-Isolation-R2-20261220.zip`, SHA-256 `1322a2eb8e76787e8585eb6fbca78f623736130256a134e7aa85d990d07fdfeb`, манифест `2bfb394de7867418103b2e065aaa9755c44533b37693b5991c0da9b55ec6eaff`. Git blob локального кандидата nw_witness_local.py `90c3d0d7b5be0082fe5d0a6089f425d5d88f114d`, nw_witness_pipe.py `b9ea21a9b47c5d915359d393178258418821712a`. Отчёт получен 2026-12-21.
 - NEC02-Isolation-R2-single-20261221T122524543752Z.json, SHA-256 `41c12304c109f8cbb6c61ca8e41d3fb4d0bbfa2e34f163522c48baab508dcf1b`. На Windows 11 x64, Python 3.14.7 подтверждены манифест, policy (18 отказов), local_token, exact_descriptor (0x9814), connected и kernel_pid_session. same_sid_pipe остановился на этапе token с WITNESS_PIPE_REFUSED. Общий код не позволяет установить причину. child_exit=1 мог возникнуть при очистке. Совпадение SID и целевой отказ до RPC не доказаны.
 - Диагностический кандидат NEC02-Windows-Isolation-R3-20261221.zip, SHA-256 `fe806f819d9abb9118afedfff173f5a095604d450b20bf32f0dc5e73c88ef1c6`, манифест `39f8338f233f458896809aacc65d9cf93b22023802d7c8d37e5d5ebcf16dc013`. Локальные Git blob nw_witness_pipe.py `14edc4306116e13811c6c945813e112144a15dd5`, probe.py `75b8bafcecddde305becf34135751a9d6f9025a8`. Разделены причины отказа authenticate и завершение дочернего процесса при очистке. Права не расширены. На Linux прошли 10 тестов, 192 изменения дескриптора отклонены, 15 сценариев с имитацией Windows API прошли на Python 3.12 и 3.13.
-- Следующая проверка только RUN_ISOLATION.cmd из отдельной распакованной папки под обычной учётной записью Windows. В NEC02-Isolation-R3-single-*.json проверить WINDOWS_SAME_SID_RETEST_PASS, фактическое совпадение SID и целевой отказ до RPC. При ошибке изучить same_sid_pipe.authentication. PAIR отложен. AccessCheck и echo не повторять. distinct_sid, production_transport и vfs_handle_binding PENDING. Live и release BLOCKED.
+- Отложено до явного возобновления владельцем. Следующая проверка только RUN_ISOLATION.cmd из отдельной распакованной папки под обычной учётной записью Windows. В NEC02-Isolation-R3-single-*.json проверить WINDOWS_SAME_SID_RETEST_PASS, фактическое совпадение SID и целевой отказ до RPC. При ошибке изучить same_sid_pipe.authentication. PAIR отложен. AccessCheck и echo не повторять. distinct_sid, production_transport и vfs_handle_binding PENDING. Live и release BLOCKED.
 - Дополнительная проверка только при наличии двух обычных пользователей в одном сеансе — получить оба отчёта broker/witness с совпадающими pair_tag и манифестом, не собирать коды сопряжения. Тестовые сообщения не удостоверяют производственную авторизацию. Разные SID рабочего контура, эффективные NTFS DACL/MIC, VFS/SHM, непрерывная блокировка и восстановление незавершённых операций остаются PENDING. Live и release BLOCKED. Изменения рабочего хоста не разрешены.
 
 ### NWEV-INFRA-01 (идёт)
@@ -243,6 +245,8 @@ Read-only contract/review probe `NWEV21_INFRA01_Probe.py` (v0.1) подгото�
 | A7 Release/publish | BLOCKED / false |
 
 ## 8. Как продолжать работу из нового чата/сессии
+
+**Пока действует пауза, остановиться здесь.** После указания владельца о возобновлении сначала сверить целевой репозиторий и перенесённую ветку с последней записью о паузе.
 
 1. Читать `NW_CONTEXT.md`, затем актуальные `AGENTS.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, policy и run state. **Этот файл — handoff, не substitute для исходных доказательств**.
 2. Уточнять, на какой поверхности находится изменение: архив `current/`, исправленный candidate, `night-watch` branch, `release/0.33.0-dev`, внешний лабораторный NWEVX/NWEV21 или установленный Debian runtime. Не смешивать их.
@@ -287,6 +291,7 @@ Read-only contract/review probe `NWEV21_INFRA01_Probe.py` (v0.1) подгото�
 
 | Дата | Изменение | Evidence / решение |
 |---|---|---|
+| 2026-12-21 | PAUSED по указанию владельца на время миграции. Последний коммит с evidence R2 и описанием R3 до записи паузы — `fbb608c4ec2a3a2ab5dbfb33a32ba0a1891b0730`. | §7. Новых запусков нет. R2 INCOMPLETE, Windows R3 ожидает разрешения. PENDING и BLOCKED сохранены. Project Sources NOT_PERSISTED, доступна копия в библиотеке ОС_ИИ. |
 | 2026-12-21 | Windows Isolation R2 подтвердил дескриптор. Для разбора WITNESS_PIPE_REFUSED собран R3. | §7, same SID PENDING. Project Sources NOT_PERSISTED. |
 | 2026-12-20 | Windows Isolation R1 4/5. R2 учитывает 0x9814 и различает причины отказа. | §7, проверка SID PENDING. Project Sources NOT_PERSISTED до восстановления доступа. |
 | 2026-12-20 | Подготовлена проверка изоляции Named Pipe для одного пользователя и дополнительная парная проверка. | §7. Windows PENDING. Project Sources NOT_PERSISTED до восстановления доступа. |
